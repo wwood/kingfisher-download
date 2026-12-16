@@ -182,3 +182,31 @@ def test_sample_name_rejected_for_multiple_runs(tmp_path):
             download_methods=['prefetch'], output_format_possibilities=['fastq.gz'],
             read_layout='illumina-pe', sample_name='S', output_directory=str(tmp_path))
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize('present,expected', [
+    (('R1', 'R2'), ['RUN_R1.fastq', 'RUN_R2.fastq']),
+    (('R1', 'I1', 'R2'), ['RUN_R1.fastq', 'RUN_I1.fastq', 'RUN_R2.fastq']),
+    (('R1', 'I1', 'I2', 'R2'), ['RUN_R1.fastq', 'RUN_I1.fastq', 'RUN_I2.fastq', 'RUN_R2.fastq']),
+])
+def test_existing_flexible_layout_output_reused(tmp_path, present, expected):
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in present:
+        (tmp_path / 'RUN_{}.fastq'.format(name)).write_bytes(b'x')
+    skip, outputs = _check_for_existing_files(
+        OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False, '10x-gex')
+    assert skip
+    assert [os.path.basename(p) for p in outputs] == expected
+
+
+@pytest.mark.parametrize('present', [('R1', 'I2', 'R2'), ('R1', 'I1', 'I2')])
+def test_partial_larger_flexible_layout_output_rejected(tmp_path, present):
+    # R1/R2 being complete must not hide a surviving stream from a larger layout.
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in present:
+        (tmp_path / 'RUN_{}.fastq'.format(name)).write_bytes(b'x')
+    with pytest.raises(KingfisherException, match='Incomplete existing output'):
+        _check_for_existing_files(
+            OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False, '10x-gex')
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        'RUN_{}.fastq'.format(name) for name in present)

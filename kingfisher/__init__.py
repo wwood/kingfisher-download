@@ -1055,9 +1055,13 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                 continue
 
             # Flexible layouts are ordered largest-first. Prefer complete set
-            # with most streams when multiple mappings share names.
+            # with most streams when multiple mappings share names. A complete
+            # smaller set only counts if no file from a larger set exists too,
+            # otherwise that is a partial larger output (e.g. 10x-gex R1/I2/R2
+            # with I1 missing), and reusing R1/R2 would silently drop I2.
             for targets in target_sets:
-                if targets and all(os.path.exists(target) for target in targets):
+                if targets and all(os.path.exists(target) for target in targets) \
+                        and all(target in targets for target in existing):
                     logging.info(
                         "Skipping download/extraction of {} as semantic output files already exist".format(
                             run_identifier))
