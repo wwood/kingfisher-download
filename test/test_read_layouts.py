@@ -148,3 +148,26 @@ def test_unsafe_sample_name_rejected(tmp_path, sample):
     with pytest.raises(KingfisherException, match='Unsafe sample name'):
         apply_read_layout(sources, 'RUN', 'illumina-pe-dual-index', sample_name=sample)
     assert all(os.path.exists(path) for path in sources)
+
+
+def test_existing_semantic_output_reports_retained_orphan_reads(tmp_path):
+    # A paired run with orphan reads leaves RUN.<ext> beside the renamed mates;
+    # reusing the existing output must return it just as the extraction did.
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in ('RUN_R1.fastq.gz', 'RUN_R2.fastq.gz', 'RUN.fastq.gz'):
+        (tmp_path / name).write_bytes(b'x')
+    skip, outputs = _check_for_existing_files(
+        OutputLocation(str(tmp_path)), 'RUN', ['fastq.gz'], False, 'illumina-pe')
+    assert skip
+    assert [os.path.basename(p) for p in outputs] == [
+        'RUN_R1.fastq.gz', 'RUN_R2.fastq.gz', 'RUN.fastq.gz']
+
+
+def test_existing_semantic_output_without_orphans(tmp_path):
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in ('RUN_R1.fastq.gz', 'RUN_R2.fastq.gz'):
+        (tmp_path / name).write_bytes(b'x')
+    skip, outputs = _check_for_existing_files(
+        OutputLocation(str(tmp_path)), 'RUN', ['fastq.gz'], False, 'illumina-pe')
+    assert skip
+    assert [os.path.basename(p) for p in outputs] == ['RUN_R1.fastq.gz', 'RUN_R2.fastq.gz']

@@ -181,7 +181,8 @@ def download_and_extract_one_run(run_identifier, **kwargs):
     else:
         skip_download_and_extraction, output_files = _check_for_existing_files(
             output_location_factory, run_identifier, output_format_possibilities, force,
-            read_layout, read_names, read_name_style, sample_name
+            read_layout, read_names, read_name_style, sample_name,
+            uses_fasterq_dump=spot_sorted or include_technical,
         )
 
     # If every requested output format is FASTA, base quality scores are
@@ -612,7 +613,8 @@ def extract(**kwargs):
     else:
         skip_download_and_extraction, output_files = _check_for_existing_files(
             output_location_factory, run_identifier, output_format_possibilities, force,
-            read_layout, read_names, read_name_style, sample_name
+            read_layout, read_names, read_name_style, sample_name,
+            uses_fasterq_dump=spot_sorted or include_technical,
         )
     
     if stdout:
@@ -992,7 +994,8 @@ def _printTable(output_stream, myDict, colList=None):
 def _check_for_existing_files(output_location_factory, run_identifier,
                               output_format_possibilities, force,
                               read_layout='sra', read_names=None,
-                              read_name_style='simple', sample_name=None):
+                              read_name_style='simple', sample_name=None,
+                              uses_fasterq_dump=False):
     skip_download_and_extraction = False
     output_files = []
 
@@ -1050,6 +1053,13 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                     logging.info(
                         "Skipping download/extraction of {} as semantic output files already exist".format(
                             run_identifier))
+                    # apply_read_layout leaves single/orphan reads of a paired
+                    # run as RUN.<ext> alongside the renamed mates, so report it
+                    # too, matching what the original extraction returned.
+                    orphan = output_location_factory.output_stem(
+                        '{}.{}'.format(run_identifier, file_type))
+                    if os.path.exists(orphan) and orphan not in targets:
+                        targets = targets + [orphan]
                     return True, targets
             partial_targets.extend(existing)
 
@@ -1057,6 +1067,32 @@ def _check_for_existing_files(output_location_factory, run_identifier,
             raise KingfisherException(
                 "Incomplete existing output for read layout '{}'; refusing to overwrite: {}".format(
                     read_layout, ', '.join(partial_targets)))
+
+        # Extraction writes RUN_<N>.<ext> and RUN.<ext> before renaming them to
+        # semantic names, so any such files already present (e.g. from an
+        # earlier extraction without --read-layout) would be overwritten and
+        # renamed away, or picked up as extra streams. Only do that with --force.
+        extraction_formats = [f for f in output_format_possibilities if f != 'sra']
+        if uses_fasterq_dump and 'fastq' not in extraction_formats:
+            # fasterq-dump writes uncompressed FASTQ before any conversion.
+            extraction_formats.append('fastq')
+        directory = output_location_factory.output_directory
+        clobbered = []
+        for file_type in extraction_formats:
+            candidates = find_numbered_read_files(run_identifier, file_type, directory) + [
+                output_location_factory.output_stem('{}.{}'.format(run_identifier, file_type))]
+            for path in candidates:
+                if os.path.exists(path) and path not in clobbered:
+                    clobbered.append(path)
+        if clobbered:
+            if force:
+                for path in clobbered:
+                    logging.warning("Removing previous file {}".format(path))
+                    os.remove(path)
+            else:
+                raise KingfisherException(
+                    "Existing output file(s) would be overwritten when extracting with read layout '{}': {}. "
+                    "Remove them, or use --force to overwrite.".format(read_layout, ', '.join(clobbered)))
         return False, []
 
     for file_type in output_format_possibilities:

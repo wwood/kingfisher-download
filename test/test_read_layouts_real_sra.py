@@ -86,3 +86,50 @@ def test_gse141701_layout_mismatch_leaves_numbered_reads(tmp_path):
             output_format_possibilities=['fastq'], output_directory=str(tmp_path), threads=2)
     assert len(list(tmp_path.glob('SRR10612247.first100_[12].fastq'))) == 2
     assert not list(tmp_path.glob('*_R*.fastq'))
+
+
+def _md5s(directory):
+    return {p.name: hashlib.md5(p.read_bytes()).hexdigest() for p in sorted(directory.iterdir())}
+
+
+def test_layout_does_not_clobber_existing_numbered_output(tmp_path):
+    # A default (numbered) extraction followed by the same extraction with a read
+    # layout would re-extract over RUN_1/RUN_2 and then rename them away.
+    source = str(DATA / 'SRR12118866.sra')
+    numbered = kingfisher.extract(
+        sra_file=source, output_format_possibilities=['fastq.gz'],
+        output_directory=str(tmp_path), threads=2)
+    assert sorted(Path(p).name for p in numbered) == [
+        'SRR12118866_1.fastq.gz', 'SRR12118866_2.fastq.gz']
+    before = _md5s(tmp_path)
+
+    with pytest.raises(KingfisherException, match='--force'):
+        kingfisher.extract(
+            sra_file=source, read_layout='illumina-pe',
+            output_format_possibilities=['fastq.gz'],
+            output_directory=str(tmp_path), threads=2)
+    assert _md5s(tmp_path) == before
+
+    outputs = kingfisher.extract(
+        sra_file=source, read_layout='illumina-pe', force=True,
+        output_format_possibilities=['fastq.gz'],
+        output_directory=str(tmp_path), threads=2)
+    assert [Path(p).name for p in outputs] == [
+        'SRR12118866_R1.fastq.gz', 'SRR12118866_R2.fastq.gz']
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        'SRR12118866_R1.fastq.gz', 'SRR12118866_R2.fastq.gz']
+
+
+def test_layout_with_fasterq_dump_does_not_clobber_intermediate_fastq(tmp_path):
+    # fasterq-dump writes uncompressed RUN_<N>.fastq before compressing, so an
+    # existing one must be protected even when only fastq.gz is requested.
+    stale = tmp_path / 'DRR002803_1.fastq'
+    stale.write_bytes(b'existing')
+    with pytest.raises(KingfisherException, match='DRR002803_1.fastq'):
+        kingfisher.extract(
+            sra_file=str(DATA / 'DRR002803.sra'), include_technical=True,
+            read_layout='custom', read_names='KEY,BARCODE,LINKER,R1',
+            output_format_possibilities=['fastq.gz'],
+            output_directory=str(tmp_path), threads=2)
+    assert stale.read_bytes() == b'existing'
+    assert [p.name for p in tmp_path.iterdir()] == ['DRR002803_1.fastq']
