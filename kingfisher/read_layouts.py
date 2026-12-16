@@ -69,6 +69,12 @@ def parse_custom_read_names(read_names):
         raise KingfisherException("--read-names must be a comma-separated list of non-empty names")
     for name in names:
         validate_safe_name(name, 'read name')
+        if name.isdigit():
+            # RUN_<N> is how extracted streams are named before renaming, so a
+            # numeric read name could map a stream onto another stream's file.
+            raise KingfisherException(
+                "--read-names values cannot be purely numeric ('{}'), as they would be "
+                "confused with the numbered files extraction produces".format(name))
     if len(set(names)) != len(names):
         raise KingfisherException("--read-names values must be unique")
     return names

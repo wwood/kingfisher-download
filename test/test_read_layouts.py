@@ -56,7 +56,7 @@ def test_custom_layout_rejects_wrong_count_or_empty_name(names):
 
 
 @pytest.mark.parametrize('names', ['R1,../escape,R2', 'R1,bad/name,R2',
-                                    'R1,bad\\name,R2', 'R1,R1'])
+                                    'R1,bad\\name,R2', 'R1,R1', '2,1', 'R1,2'])
 def test_custom_layout_rejects_unsafe_or_duplicate_names(names):
     with pytest.raises(KingfisherException):
         parse_custom_read_names(names)
@@ -171,3 +171,14 @@ def test_existing_semantic_output_without_orphans(tmp_path):
         OutputLocation(str(tmp_path)), 'RUN', ['fastq.gz'], False, 'illumina-pe')
     assert skip
     assert [os.path.basename(p) for p in outputs] == ['RUN_R1.fastq.gz', 'RUN_R2.fastq.gz']
+
+
+def test_sample_name_rejected_for_multiple_runs(tmp_path):
+    # Every run would share the same semantic filenames, so only one would survive.
+    import kingfisher
+    with pytest.raises(KingfisherException, match='single run'):
+        kingfisher.download_and_extract(
+            run_identifiers=['SRR0000001', 'SRR0000002'], run_identifiers_file=None,
+            download_methods=['prefetch'], output_format_possibilities=['fastq.gz'],
+            read_layout='illumina-pe', sample_name='S', output_directory=str(tmp_path))
+    assert list(tmp_path.iterdir()) == []

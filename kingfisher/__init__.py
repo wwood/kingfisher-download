@@ -97,6 +97,14 @@ def download_and_extract(**kwargs):
         with open(run_identifiers_file) as f:
             run_identifiers = list([r.strip() for r in f.readlines()])
 
+    if kwargs.get('sample_name') is not None and len(set(run_identifiers)) > 1:
+        # Every run would be written to the same semantic filenames, so later
+        # runs would be skipped as already done (or, with --force, overwrite
+        # earlier ones).
+        raise KingfisherException(
+            "--sample-name can only be used when downloading a single run, but {} runs "
+            "were specified".format(len(set(run_identifiers))))
+
     if any(r.startswith('CRR') for r in run_identifiers):
         logging.warning("Support for NGDC/GSA CRR accessions is experimental")
 

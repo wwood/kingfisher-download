@@ -70,6 +70,7 @@ def add_extraction_args(parser):
               'when using --read-layout custom; for example, R1,I1,I2,R2. '
               'Use letters, numbers, periods, underscores, or hyphens; begin each '
               'name with a letter or number and do not use consecutive periods. '
+              'Names cannot be purely numeric. '
               'These names require SRA extraction and cannot be used with other layouts.'))
     parser.add_argument(
         '--read-name-style', '--read_name_style',
@@ -83,9 +84,8 @@ def add_extraction_args(parser):
         '--sample-name', '--sample_name',
         help=('Replace the run accession in filenames for a non-default --read-layout. '
               'Use letters, numbers, periods, underscores, or hyphens; begin with '
-              'a letter or number and do not use consecutive periods. Choose distinct '
-              'names for different runs to avoid filename collisions '
-              '[default: run accession].'))
+              'a letter or number and do not use consecutive periods. Can only be '
+              'used when getting a single run [default: run accession].'))
     parser.add_argument(
         '--unsorted',
         action='store_true',
