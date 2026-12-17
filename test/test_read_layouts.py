@@ -261,7 +261,7 @@ def test_ena_conversion_ignores_unrelated_numbered_files(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('fmt,expected', [
     ('fasta', ['RUN.bam', 'RUN_f1.fasta', 'RUN_r2.fasta']),
-    ('fastq', ['RUN.bam', 'RUN_f1.fq', 'RUN_r2.fq']),
+    ('fastq', ['RUN.bam', 'RUN_f1.fastq', 'RUN_r2.fastq']),
 ])
 def test_ngdc_conversion_leaves_non_fastq_downloads_alone(tmp_path, monkeypatch, fmt, expected):
     # NGDC listings may include .bam/.sra alongside the FASTQ mates; these
@@ -336,3 +336,37 @@ def test_ngdc_conversion_accepts_bare_gz_fastq(tmp_path, monkeypatch, fmt, expec
     assert (tmp_path / 'RUN.bam').read_bytes() == b'bam contents'
     assert (tmp_path / expected[1]).read_text().startswith(
         '@r' if fmt == 'fastq' else '>r')
+
+
+@pytest.mark.parametrize('force', [False, True])
+def test_ngdc_conversion_does_not_truncate_existing_output(tmp_path, monkeypatch, force):
+    # Existing-output detection does not recognise every NGDC name, so the
+    # conversion itself must not overwrite an earlier result without --force.
+    import gzip
+    import kingfisher
+    from kingfisher.ngdc import NgdcDownloader
+
+    (tmp_path / 'RUN_r1.fastq').write_bytes(b'previous result')
+
+    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
+        path = os.path.join(output_directory, 'RUN_r1.fq.gz')
+        with gzip.open(path, 'wb') as f:
+            f.write(b'@r\nACGT\n+\nIIII\n')
+        return [path]
+
+    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
+    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
+
+    def run():
+        kingfisher.download_and_extract_one_run(
+            'RUN', download_methods=['ngdc-http'], output_format_possibilities=['fastq'],
+            output_directory=str(tmp_path), force=force)
+
+    if force:
+        run()
+        assert (tmp_path / 'RUN_r1.fastq').read_bytes() == b'@r\nACGT\n+\nIIII\n'
+        assert not (tmp_path / 'RUN_r1.fq.gz').exists()
+    else:
+        with pytest.raises(KingfisherException, match='already exist'):
+            run()
+        assert (tmp_path / 'RUN_r1.fastq').read_bytes() == b'previous result'

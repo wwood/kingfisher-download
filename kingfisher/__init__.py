@@ -558,12 +558,32 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                     raise KingfisherException(
                         "No gzipped FASTQ files were downloaded for {}, so cannot convert to {}".format(
                             run_identifier, ' or '.join(output_format_possibilities)))
-                for f in candidate_files:
-                    # Do the least work, currently we have FASTQ.gz
+                # Do the least work, currently we have FASTQ.gz
+                if 'fasta' in output_format_possibilities:
+                    out_extension = '.fasta'
+                elif 'fasta.gz' in output_format_possibilities:
+                    out_extension = '.fasta.gz'
+                elif 'fastq' in output_format_possibilities:
+                    out_extension = '.fastq'
+                else:
+                    raise Exception("Programming error")
+                destinations = [FASTQ_GZ_SUFFIX_RE.sub(out_extension, f) for f in candidate_files]
+                # Existing-output detection does not know every NGDC naming
+                # scheme, so never truncate a destination without --force.
+                existing = [d for d in destinations if os.path.exists(d)]
+                if existing:
+                    if force:
+                        for d in existing:
+                            logging.warning("Removing previous file {}".format(d))
+                            os.remove(d)
+                    else:
+                        raise KingfisherException(
+                            "Converted output file(s) already exist: {}. Remove them, or use "
+                            "--force to overwrite.".format(', '.join(existing)))
+                for f, out_here in zip(candidate_files, destinations):
                     try:
                         if 'fasta' in output_format_possibilities:
                             logging.info("Converting {} to FASTA ..".format(f))
-                            out_here = FASTQ_GZ_SUFFIX_RE.sub('.fasta', f)
                             extern.run("pigz -p {} -cd {} |awk '{{print \">\" substr($0,2);getline;print;getline;getline}}' >{}".format(
                                 extraction_threads, f, out_here
                             ))
@@ -571,18 +591,12 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                             output_files.append(out_here)
                         elif 'fasta.gz' in output_format_possibilities:
                             logging.info("Converting {} to FASTA and compressing with pigz ..".format(f))
-                            out_here = FASTQ_GZ_SUFFIX_RE.sub('.fasta.gz', f)
                             extern.run("pigz -cd {} |awk '{{print \">\" substr($0,2);getline;print;getline;getline}}' |pigz -p {} >{}".format(
                                 f, extraction_threads, out_here
                             ))
                             os.remove(f)
                             output_files.append(out_here)
                         elif 'fastq' in output_format_possibilities:
-                            if re.search(r'\.(?:fastq|fq)\.gz$', f):
-                                out_here = f[:-len('.gz')]
-                            else:
-                                # Bare .gz (NGDC), name the output as FASTQ.
-                                out_here = FASTQ_GZ_SUFFIX_RE.sub('.fastq', f)
                             logging.info("Decompressing {} with pigz into {} ..".format(f, out_here))
                             extern.run("pigz -p {} -cd {} >{}".format(extraction_threads, f, out_here))
                             os.remove(f)
