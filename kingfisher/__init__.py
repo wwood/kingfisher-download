@@ -1107,6 +1107,15 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                     os.remove(target)
                 continue
 
+            # Filenames do not record which stream each custom name was given
+            # (e.g. R1,R2 then R2,R1 produce the same files), so existing
+            # custom-layout output cannot be verified and is never reused.
+            if read_layout == 'custom' and existing:
+                raise KingfisherException(
+                    "Output file(s) for read layout 'custom' already exist: {}. The stream order "
+                    "they were written with cannot be verified, so remove them, or use --force "
+                    "to overwrite.".format(', '.join(existing)))
+
             # Flexible layouts are ordered largest-first. Prefer complete set
             # with most streams when multiple mappings share names. A complete
             # smaller set only counts if no file from a larger set exists too,

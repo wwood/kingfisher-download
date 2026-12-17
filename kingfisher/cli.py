@@ -71,7 +71,9 @@ def add_extraction_args(parser):
               'Use letters, numbers, periods, underscores, or hyphens; begin each '
               'name with a letter or number and do not use consecutive periods. '
               'Names cannot be purely numeric. '
-              'These names require SRA extraction and cannot be used with other layouts.'))
+              'These names require SRA extraction and cannot be used with other layouts. '
+              'Existing custom-layout output is never reused, since the stream order it '
+              'was written with cannot be verified; remove it or use --force.'))
     parser.add_argument(
         '--read-name-style', '--read_name_style',
         choices=['simple', 'illumina'],

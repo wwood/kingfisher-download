@@ -370,3 +370,20 @@ def test_ngdc_conversion_does_not_truncate_existing_output(tmp_path, monkeypatch
         with pytest.raises(KingfisherException, match='already exist'):
             run()
         assert (tmp_path / 'RUN_r1.fastq').read_bytes() == b'previous result'
+
+
+@pytest.mark.parametrize('force', [False, True])
+def test_existing_custom_layout_output_not_reused(tmp_path, force):
+    # R1,R2 and R2,R1 write the same filenames, so existing output cannot show
+    # whether it matches the requested stream order.
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in ('RUN_R1.fastq', 'RUN_R2.fastq'):
+        (tmp_path / name).write_bytes(b'x')
+    args = (OutputLocation(str(tmp_path)), 'RUN', ['fastq'], force, 'custom', 'R2,R1')
+    if force:
+        assert _check_for_existing_files(*args) == (False, [])
+        assert list(tmp_path.iterdir()) == []
+    else:
+        with pytest.raises(KingfisherException, match='cannot be verified'):
+            _check_for_existing_files(*args)
+        assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN_R1.fastq', 'RUN_R2.fastq']
