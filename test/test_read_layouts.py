@@ -460,3 +460,61 @@ def test_ngdc_conversion_rejects_duplicate_destinations(tmp_path, monkeypatch):
             'RUN', download_methods=['ngdc-http'], output_format_possibilities=['fastq'],
             output_directory=str(tmp_path))
     assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN_f1.fastq.gz', 'RUN_f1.fq.gz']
+
+
+@pytest.mark.parametrize('fmt,out_name,first_line', [
+    ('fastq', 'RUN_1.fastq', '@r'),
+    ('fasta', 'RUN_1.fasta', '>r'),
+    ('fasta.gz', 'RUN_1.fasta.gz', '>r'),
+])
+def test_ena_conversion_output_contents(tmp_path, monkeypatch, fmt, out_name, first_line):
+    import gzip
+    import kingfisher
+    from kingfisher.ena import EnaDownloader
+
+    def fake_download(self, run_id, num_threads, output_directory, check_md5sums=False):
+        path = os.path.join(output_directory, 'RUN_1.fastq.gz')
+        with gzip.open(path, 'wb') as f:
+            f.write(b'@r\nACGT\n+\nIIII\n')
+        return [path]
+
+    monkeypatch.setattr(EnaDownloader, 'download_with_curl', fake_download)
+    kingfisher.download_and_extract_one_run(
+        'RUN', download_methods=['ena-ftp'], output_format_possibilities=[fmt],
+        output_directory=str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == [out_name]
+    opener = gzip.open if out_name.endswith('.gz') else open
+    with opener(str(tmp_path / out_name), 'rt') as f:
+        lines = f.read().splitlines()
+    assert lines[0] == first_line
+    assert lines[1] == 'ACGT'
+    assert len(lines) == (4 if fmt == 'fastq' else 2)
+
+
+def test_failed_conversion_leaves_no_partial_output(tmp_path, monkeypatch):
+    # A truncated destination would be reused as complete output next time.
+    import gzip
+    import kingfisher
+    from kingfisher.ena import EnaDownloader
+
+    def fake_download(self, run_id, num_threads, output_directory, check_md5sums=False):
+        # A truncated gzip stream: pigz writes some output, then fails.
+        import random
+        rng = random.Random(0)
+        data = gzip.compress(''.join(
+            '@r{}\n{}\n+\n{}\n'.format(i, ''.join(rng.choice('ACGT') for _ in range(100)), 'I' * 100)
+            for i in range(20000)).encode())
+        path = os.path.join(output_directory, 'RUN.fastq.gz')
+        with open(path, 'wb') as f:
+            f.write(data[:len(data) // 2])
+        return [path]
+
+    monkeypatch.setattr(EnaDownloader, 'download_with_curl', fake_download)
+    # Simulate a failure during conversion (e.g. disk full) rather than at
+    # download verification.
+    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
+    with pytest.raises(KingfisherException, match='Format conversion failed'):
+        kingfisher.download_and_extract_one_run(
+            'RUN', download_methods=['ena-ftp'], output_format_possibilities=['fastq'],
+            output_directory=str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN.fastq.gz']

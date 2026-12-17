@@ -588,31 +588,34 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                             "Converted output file(s) already exist: {}. Remove them, or use "
                             "--force to overwrite.".format(', '.join(existing)))
                 for f, out_here in zip(candidate_files, destinations):
+                    # Write to a temporary name and rename only on success, so a
+                    # failed conversion (e.g. disk full) never leaves a truncated
+                    # file that a later run would reuse as complete output.
+                    partial = out_here + '.partial'
+                    awk_fasta = "awk '{print \">\" substr($0,2);getline;print;getline;getline}'"
+                    if 'fasta' in output_format_possibilities:
+                        logging.info("Converting {} to FASTA ..".format(f))
+                        command = "pigz -p {} -cd {} |{} >{}".format(
+                            extraction_threads, f, awk_fasta, partial)
+                    elif 'fasta.gz' in output_format_possibilities:
+                        logging.info("Converting {} to FASTA and compressing with pigz ..".format(f))
+                        command = "pigz -cd {} |{} |pigz -p {} >{}".format(
+                            f, awk_fasta, extraction_threads, partial)
+                    elif 'fastq' in output_format_possibilities:
+                        logging.info("Decompressing {} with pigz into {} ..".format(f, out_here))
+                        command = "pigz -p {} -cd {} >{}".format(extraction_threads, f, partial)
+                    else:
+                        raise Exception("Programming error")
                     try:
-                        if 'fasta' in output_format_possibilities:
-                            logging.info("Converting {} to FASTA ..".format(f))
-                            extern.run("pigz -p {} -cd {} |awk '{{print \">\" substr($0,2);getline;print;getline;getline}}' >{}".format(
-                                extraction_threads, f, out_here
-                            ))
-                            os.remove(f)
-                            output_files.append(out_here)
-                        elif 'fasta.gz' in output_format_possibilities:
-                            logging.info("Converting {} to FASTA and compressing with pigz ..".format(f))
-                            extern.run("pigz -cd {} |awk '{{print \">\" substr($0,2);getline;print;getline;getline}}' |pigz -p {} >{}".format(
-                                f, extraction_threads, out_here
-                            ))
-                            os.remove(f)
-                            output_files.append(out_here)
-                        elif 'fastq' in output_format_possibilities:
-                            logging.info("Decompressing {} with pigz into {} ..".format(f, out_here))
-                            extern.run("pigz -p {} -cd {} >{}".format(extraction_threads, f, out_here))
-                            os.remove(f)
-                            output_files.append(out_here)
-                        else:
-                            raise Exception("Programming error")
+                        extern.run(command)
                     except ExternCalledProcessError as e:
+                        if os.path.exists(partial):
+                            os.remove(partial)
                         raise KingfisherException(
                             "Format conversion failed for '{}'".format(f), inner=e)
+                    os.replace(partial, out_here)
+                    os.remove(f)
+                    output_files.append(out_here)
 
             output_files = apply_read_layout(
                 output_files, run_identifier, read_layout, read_names,
