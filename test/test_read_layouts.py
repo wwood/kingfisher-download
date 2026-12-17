@@ -257,3 +257,36 @@ def test_ena_conversion_ignores_unrelated_numbered_files(tmp_path, monkeypatch):
 
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         'RUN_1.fasta', 'RUN_2.fasta', 'RUN_3.fastq.gz', 'RUN_4.fastq.gz']
+
+
+@pytest.mark.parametrize('fmt,expected', [
+    ('fasta', ['RUN.bam', 'RUN_f1.fasta', 'RUN_r2.fasta']),
+    ('fastq', ['RUN.bam', 'RUN_f1.fq', 'RUN_r2.fq']),
+])
+def test_ngdc_conversion_leaves_non_fastq_downloads_alone(tmp_path, monkeypatch, fmt, expected):
+    # NGDC listings may include .bam/.sra alongside the FASTQ mates; these
+    # must not go through FASTQ conversion (which would truncate them).
+    import gzip
+    import kingfisher
+    from kingfisher.ngdc import NgdcDownloader
+
+    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
+        paths = []
+        for name in ('RUN_f1.fq.gz', 'RUN_r2.fq.gz'):
+            path = os.path.join(output_directory, name)
+            with gzip.open(path, 'wb') as f:
+                f.write(b'@r\nACGT\n+\nIIII\n')
+            paths.append(path)
+        bam = os.path.join(output_directory, 'RUN.bam')
+        with open(bam, 'wb') as f:
+            f.write(b'bam contents')
+        return paths + [bam]
+
+    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
+    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
+    kingfisher.download_and_extract_one_run(
+        'RUN', download_methods=['ngdc-http'], output_format_possibilities=[fmt],
+        output_directory=str(tmp_path))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == expected
+    assert (tmp_path / 'RUN.bam').read_bytes() == b'bam contents'

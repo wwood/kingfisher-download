@@ -175,3 +175,46 @@ def test_extraction_parser_accepts_underscore_aliases():
     assert args.read_names == 'R1,R2'
     assert args.read_name_style == 'illumina'
     assert args.sample_name == 'sample'
+
+
+def _mock_fasterq_two_streams(command):
+    if command.startswith('fasterq-dump'):
+        for number in (1, 2):
+            with open('RUN_{}.fastq'.format(number), 'w') as handle:
+                handle.write('@read{}\nAC\n+\nII\n'.format(number))
+        return
+    if command.startswith('pigz -c'):
+        return _mock_fasterq(command)
+    raise AssertionError('Unexpected command: {}'.format(command))
+
+
+def test_spot_sorted_refuses_stale_fastq_streams(tmp_path):
+    # RUN_3/RUN_4.fastq from an earlier extraction must not be picked up,
+    # converted and removed as if fasterq-dump had just written them.
+    for number in (3, 4):
+        (tmp_path / 'RUN_{}.fastq'.format(number)).write_text('stale')
+    with mock.patch('kingfisher.extern.run', side_effect=_mock_fasterq_two_streams) as run:
+        with pytest.raises(kingfisher.KingfisherException, match='--force'):
+            kingfisher.extract(
+                sra_file=str(tmp_path / 'RUN.sra'),
+                output_format_possibilities=['fastq.gz'],
+                spot_sorted=True,
+                output_directory=str(tmp_path))
+    run.assert_not_called()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN_3.fastq', 'RUN_4.fastq']
+
+
+def test_spot_sorted_force_removes_stale_fastq_streams(tmp_path):
+    for number in (3, 4):
+        (tmp_path / 'RUN_{}.fastq'.format(number)).write_text('stale')
+    with mock.patch('kingfisher.extern.run', side_effect=_mock_fasterq_two_streams):
+        outputs = kingfisher.extract(
+            sra_file=str(tmp_path / 'RUN.sra'),
+            output_format_possibilities=['fastq.gz'],
+            spot_sorted=True,
+            force=True,
+            output_directory=str(tmp_path))
+    assert [os.path.basename(path) for path in outputs] == [
+        'RUN_1.fastq.gz', 'RUN_2.fastq.gz']
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        'RUN_1.fastq.gz', 'RUN_2.fastq.gz']

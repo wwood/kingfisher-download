@@ -52,6 +52,10 @@ class OutputLocation:
         return os.path.join(self.output_directory, run_identifier)
 
 
+# Gzipped FASTQ as downloaded from ENA (.fastq.gz) or NGDC (.fastq.gz/.fq.gz).
+FASTQ_GZ_SUFFIX_RE = re.compile(r'\.(?:fastq|fq)\.gz$')
+
+
 def find_numbered_read_files(run_identifier, extension, directory='.'):
     """Find <run>_<N>.<extension> files, sorted by numeric read number."""
     pattern = re.compile(r'^{}_(\d+)\.{}$'.format(
@@ -514,6 +518,7 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                     read_names = read_names,
                     read_name_style = read_name_style,
                     sample_name = sample_name,
+                    force = force,
                     stdout = stdout,
                     threads = extraction_threads,
                     output_directory = output_directory,
@@ -527,17 +532,31 @@ def download_and_extract_one_run(run_identifier, **kwargs):
             if 'fastq.gz' in output_format_possibilities:
                 output_files = downloaded_files
             else:
-                # Convert only the files this download produced, so that
+                # Convert only the FASTQ files this download produced, so that
                 # unrelated files already in the output directory (e.g.
                 # technical-read streams from an earlier extraction) are
-                # neither included in the result nor removed.
-                candidate_files = [f for f in downloaded_files if os.path.exists(f)]
+                # neither included in the result nor removed. Other downloaded
+                # formats (e.g. .bam/.sra from NGDC) are not converted; their
+                # names would not change, so conversion would truncate them.
+                candidate_files = []
+                for f in downloaded_files:
+                    if not os.path.exists(f):
+                        continue
+                    if FASTQ_GZ_SUFFIX_RE.search(f):
+                        candidate_files.append(f)
+                    else:
+                        logging.warning(
+                            "Not converting downloaded file {} as it is not gzipped FASTQ".format(f))
+                if not candidate_files:
+                    raise KingfisherException(
+                        "No gzipped FASTQ files were downloaded for {}, so cannot convert to {}".format(
+                            run_identifier, ' or '.join(output_format_possibilities)))
                 for f in candidate_files:
                     # Do the least work, currently we have FASTQ.gz
                     try:
                         if 'fasta' in output_format_possibilities:
                             logging.info("Converting {} to FASTA ..".format(f))
-                            out_here = f.replace('.fastq.gz','.fasta')
+                            out_here = FASTQ_GZ_SUFFIX_RE.sub('.fasta', f)
                             extern.run("pigz -p {} -cd {} |awk '{{print \">\" substr($0,2);getline;print;getline;getline}}' >{}".format(
                                 extraction_threads, f, out_here
                             ))
@@ -545,7 +564,7 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                             output_files.append(out_here)
                         elif 'fasta.gz' in output_format_possibilities:
                             logging.info("Converting {} to FASTA and compressing with pigz ..".format(f))
-                            out_here = f.replace('.fastq.gz','.fasta.gz')
+                            out_here = FASTQ_GZ_SUFFIX_RE.sub('.fasta.gz', f)
                             extern.run("pigz -cd {} |awk '{{print \">\" substr($0,2);getline;print;getline;getline}}' |pigz -p {} >{}".format(
                                 f, extraction_threads, out_here
                             ))
@@ -554,7 +573,7 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                         elif 'fastq' in output_format_possibilities:
                             logging.info("Decompressing {} with pigz ..".format(f))
                             extern.run("pigz -p {} -d {}".format(extraction_threads, f))
-                            output_files.append(f.replace('.fastq.gz','.fastq'))
+                            output_files.append(f[:-len('.gz')])
                         else:
                             raise Exception("Programming error")
                     except ExternCalledProcessError as e:
@@ -656,6 +675,22 @@ def extract(**kwargs):
                     # fasterq-dump emits reads in spot (submission) order, writing
                     # numbered split files and, where relevant, {run}.fastq. It
                     # only produces uncompressed FASTQ, so convert/compress later.
+                    # fasterq-dump's outputs are found by name afterwards, so
+                    # any such files already present (e.g. RUN_3.fastq from an
+                    # earlier technical-read extraction) would be mistaken for
+                    # output of this extraction, and converted and removed.
+                    stale = find_numbered_read_files(run_identifier, 'fastq') + [
+                        p for p in ['{}.fastq'.format(run_identifier)] if os.path.exists(p)]
+                    if stale:
+                        if force:
+                            for path in stale:
+                                logging.warning("Removing previous file {}".format(path))
+                                os.remove(path)
+                        else:
+                            raise KingfisherException(
+                                "Existing FASTQ file(s) in the output directory would be mistaken for "
+                                "fasterq-dump output: {}. Remove them, or use --force to overwrite.".format(
+                                    ', '.join(stale)))
                     try:
                         reason = "technical reads" if include_technical else "spot-sorted"
                         logging.info("Extracting .sra file with fasterq-dump ({}) ..".format(reason))
