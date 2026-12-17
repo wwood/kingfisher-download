@@ -21,6 +21,7 @@ from .exception import DownloadMethodFailed, KingfisherException
 from .sra_metadata import *
 from .md5sum import MD5
 from .read_layouts import (
+    KNOWN_READ_NAMES,
     apply_read_layout,
     possible_read_names,
     semantic_filename,
@@ -1096,11 +1097,17 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                     for name in names
                 ])
 
+            # Consider semantic files from any built-in layout, not just the
+            # requested one: e.g. R1/I1/R2/R3 from 10x-atac-bcl must not be
+            # reused as a 10x-gex R1/I1/R2 set, where R2 is a different stream.
             existing = []
-            for targets in target_sets:
-                for target in targets:
-                    if os.path.exists(target) and target not in existing:
-                        existing.append(target)
+            all_names = list(KNOWN_READ_NAMES) + [
+                name for names in name_sets for name in names if name not in KNOWN_READ_NAMES]
+            for name in all_names:
+                path = output_location_factory.output_stem(
+                    semantic_filename(sample, name, file_type, read_name_style))
+                if os.path.exists(path):
+                    existing.append(path)
             if force:
                 for target in existing:
                     logging.warning("Removing previous file {}".format(target))
@@ -1116,14 +1123,12 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                     "they were written with cannot be verified, so remove them, or use --force "
                     "to overwrite.".format(', '.join(existing)))
 
-            # Flexible layouts are ordered largest-first. Prefer complete set
-            # with most streams when multiple mappings share names. A complete
-            # smaller set only counts if no file from a larger set exists too,
-            # otherwise that is a partial larger output (e.g. 10x-gex R1/I2/R2
-            # with I1 missing), and reusing R1/R2 would silently drop I2.
+            # Only reuse output when the semantic files present are exactly one
+            # of the requested layout's target sets. Any other file (e.g. I2
+            # left from a partial larger 10x-gex extraction, or R3 from
+            # 10x-atac-bcl) means the files came from a different mapping.
             for targets in target_sets:
-                if targets and all(os.path.exists(target) for target in targets) \
-                        and all(target in targets for target in existing):
+                if targets and set(targets) == set(existing):
                     logging.info(
                         "Skipping download/extraction of {} as semantic output files already exist".format(
                             run_identifier))
@@ -1142,7 +1147,8 @@ def _check_for_existing_files(output_location_factory, run_identifier,
 
         if partial_targets:
             raise KingfisherException(
-                "Incomplete existing output for read layout '{}'; refusing to overwrite: {}".format(
+                "Incomplete existing output, or output of a different layout, for read layout '{}'; "
+                "refusing to overwrite: {}. Remove them, or use --force to overwrite.".format(
                     read_layout, ', '.join(partial_targets)))
 
         # Extraction writes RUN_<N>.<ext> and RUN.<ext> before renaming them to
@@ -1178,6 +1184,17 @@ def _check_for_existing_files(output_location_factory, run_identifier,
         elif file_type in ('fastq', 'fastq.gz', 'fasta', 'fasta.gz'):
             directory = output_location_factory.output_directory
             numbered = find_numbered_read_files(run_identifier, file_type, directory)
+            single = output_location_factory.output_stem('{}.{}'.format(run_identifier, file_type))
+            if not force and not numbered and os.path.exists(single):
+                # A read-layout extraction of a paired run leaves its orphan
+                # reads as RUN.<ext> beside the renamed streams. That is not
+                # complete single-end output, so don't reuse it as such.
+                semantic = _semantic_siblings(run_identifier, file_type, directory)
+                if semantic:
+                    raise KingfisherException(
+                        "{} appears to be orphan reads left by an extraction with --read-layout, "
+                        "beside {}, rather than complete output. Remove them, or use --force to "
+                        "overwrite.".format(single, ', '.join(semantic)))
             legacy = [
                 output_location_factory.output_stem('{}.{}'.format(run_identifier, file_type)),
                 output_location_factory.output_stem('{}_f1.{}'.format(run_identifier, file_type)),
@@ -1193,6 +1210,21 @@ def _check_for_existing_files(output_location_factory, run_identifier,
             raise Exception("Programming error")
 
     return skip_download_and_extraction, output_files
+
+def _semantic_siblings(run_identifier, file_type, directory):
+    '''Files named <run>_<name>.<file_type> that are neither numbered streams
+    nor NGDC _f1/_r2 files, i.e. streams renamed by --read-layout.'''
+    pattern = re.compile(r'^{}_(.+)\.{}$'.format(
+        re.escape(run_identifier), re.escape(file_type)))
+    siblings = []
+    if not os.path.isdir(directory):
+        return siblings
+    for filename in sorted(os.listdir(directory)):
+        match = pattern.match(filename)
+        if match and not match.group(1).isdigit() and match.group(1) not in ('f1', 'r2'):
+            siblings.append(os.path.join(directory, filename))
+    return siblings
+
 
 def authorship(**kwargs):
     '''Try to attribute authorship / publications of SRA runs

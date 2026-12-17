@@ -387,3 +387,52 @@ def test_existing_custom_layout_output_not_reused(tmp_path, force):
         with pytest.raises(KingfisherException, match='cannot be verified'):
             _check_for_existing_files(*args)
         assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN_R1.fastq', 'RUN_R2.fastq']
+
+
+def test_existing_output_of_other_builtin_layout_not_reused(tmp_path):
+    # 10x-atac-bcl assigns R2 to stream 3; a 10x-gex request must not reuse
+    # its R1/I1/R2 as a three-stream set (and silently drop R3).
+    from kingfisher import OutputLocation, _check_for_existing_files
+    names = ('R1', 'I1', 'R2', 'R3')
+    for name in names:
+        (tmp_path / 'RUN_{}.fastq'.format(name)).write_bytes(b'x')
+    with pytest.raises(KingfisherException, match='different layout'):
+        _check_for_existing_files(
+            OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False, '10x-gex')
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        'RUN_{}.fastq'.format(name) for name in names)
+
+
+def test_existing_output_of_other_builtin_layout_removed_with_force(tmp_path):
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in ('R1', 'I1', 'R2', 'R3'):
+        (tmp_path / 'RUN_{}.fastq'.format(name)).write_bytes(b'x')
+    assert _check_for_existing_files(
+        OutputLocation(str(tmp_path)), 'RUN', ['fastq'], True, '10x-gex') == (False, [])
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize('style_names', [
+    ('RUN_R1.fastq', 'RUN_R2.fastq'),
+    ('RUN_S1_R1_001.fastq', 'RUN_S1_R2_001.fastq'),
+    ('RUN_mateA.fastq', 'RUN_mateB.fastq'),
+])
+def test_default_layout_does_not_reuse_retained_orphan_file(tmp_path, style_names):
+    # After a read-layout extraction of a paired run, RUN.fastq holds only the
+    # orphan reads; reusing it as complete single-end output would drop mates.
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in style_names + ('RUN.fastq',):
+        (tmp_path / name).write_bytes(b'x')
+    with pytest.raises(KingfisherException, match='orphan reads'):
+        _check_for_existing_files(OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False)
+    assert len(list(tmp_path.iterdir())) == 3
+
+
+def test_default_layout_still_reuses_single_end_output(tmp_path):
+    from kingfisher import OutputLocation, _check_for_existing_files
+    (tmp_path / 'RUN.fastq').write_bytes(b'x')
+    (tmp_path / 'RUN_f1.fastq.gz').write_bytes(b'x')  # other format, ignored
+    skip, outputs = _check_for_existing_files(
+        OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False)
+    assert skip
+    assert [os.path.basename(p) for p in outputs] == ['RUN.fastq']

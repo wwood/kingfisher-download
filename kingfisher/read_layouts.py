@@ -26,6 +26,13 @@ READ_LAYOUTS = {
     '10x-atac-bcl': {4: ('R1', 'I1', 'R2', 'R3')},
 }
 
+# Every read name a built-in layout can produce. Each set of these names maps
+# to a single stream order across all built-in layouts, so an existing set of
+# semantic files identifies how its streams were assigned.
+KNOWN_READ_NAMES = tuple(sorted(set(
+    name for layout in READ_LAYOUTS.values()
+    for names in layout.values() for name in names)))
+
 READ_LAYOUT_ALIASES = {
     'parse-wt-single-index': 'illumina-pe-single-index',
     'parse-wt-dual-index': 'illumina-pe-dual-index',
