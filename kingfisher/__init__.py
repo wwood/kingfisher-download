@@ -52,8 +52,15 @@ class OutputLocation:
         return os.path.join(self.output_directory, run_identifier)
 
 
-# Gzipped FASTQ as downloaded from ENA (.fastq.gz) or NGDC (.fastq.gz/.fq.gz).
-FASTQ_GZ_SUFFIX_RE = re.compile(r'\.(?:fastq|fq)\.gz$')
+# Gzipped FASTQ as downloaded from ENA (.fastq.gz) or NGDC (.fastq.gz, .fq.gz,
+# or a bare .gz such as CRR467153_f1.gz).
+FASTQ_GZ_SUFFIX_RE = re.compile(r'(?:\.(?:fastq|fq))?\.gz$')
+# Other formats NGDC may list beside the FASTQ files, which are not FASTQ.
+NON_FASTQ_DOWNLOAD_RE = re.compile(r'\.(?:sra|bam)(?:\.gz)?$')
+
+
+def is_downloaded_fastq_gz(path):
+    return bool(FASTQ_GZ_SUFFIX_RE.search(path)) and not NON_FASTQ_DOWNLOAD_RE.search(path)
 
 
 def find_numbered_read_files(run_identifier, extension, directory='.'):
@@ -542,7 +549,7 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                 for f in downloaded_files:
                     if not os.path.exists(f):
                         continue
-                    if FASTQ_GZ_SUFFIX_RE.search(f):
+                    if is_downloaded_fastq_gz(f):
                         candidate_files.append(f)
                     else:
                         logging.warning(
@@ -571,9 +578,15 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                             os.remove(f)
                             output_files.append(out_here)
                         elif 'fastq' in output_format_possibilities:
-                            logging.info("Decompressing {} with pigz ..".format(f))
-                            extern.run("pigz -p {} -d {}".format(extraction_threads, f))
-                            output_files.append(f[:-len('.gz')])
+                            if re.search(r'\.(?:fastq|fq)\.gz$', f):
+                                out_here = f[:-len('.gz')]
+                            else:
+                                # Bare .gz (NGDC), name the output as FASTQ.
+                                out_here = FASTQ_GZ_SUFFIX_RE.sub('.fastq', f)
+                            logging.info("Decompressing {} with pigz into {} ..".format(f, out_here))
+                            extern.run("pigz -p {} -cd {} >{}".format(extraction_threads, f, out_here))
+                            os.remove(f)
+                            output_files.append(out_here)
                         else:
                             raise Exception("Programming error")
                     except ExternCalledProcessError as e:
@@ -1093,10 +1106,13 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                             run_identifier))
                     # apply_read_layout leaves single/orphan reads of a paired
                     # run as RUN.<ext> alongside the renamed mates, so report it
-                    # too, matching what the original extraction returned.
+                    # too, matching what the original extraction returned. With
+                    # a single stream, RUN.<ext> is itself the renamed source,
+                    # so any such file is a separate (e.g. default) extraction
+                    # of the same reads, not a retained orphan.
                     orphan = output_location_factory.output_stem(
                         '{}.{}'.format(run_identifier, file_type))
-                    if os.path.exists(orphan) and orphan not in targets:
+                    if len(targets) > 1 and os.path.exists(orphan) and orphan not in targets:
                         targets = targets + [orphan]
                     return True, targets
             partial_targets.extend(existing)

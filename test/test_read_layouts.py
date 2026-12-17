@@ -290,3 +290,49 @@ def test_ngdc_conversion_leaves_non_fastq_downloads_alone(tmp_path, monkeypatch,
 
     assert sorted(p.name for p in tmp_path.iterdir()) == expected
     assert (tmp_path / 'RUN.bam').read_bytes() == b'bam contents'
+
+
+def test_existing_single_stream_output_does_not_report_default_extraction(tmp_path):
+    # RUN.fastq beside RUN_R1.fastq is a default extraction of the same
+    # single-end reads, not an orphan file retained by the layout.
+    from kingfisher import OutputLocation, _check_for_existing_files
+    for name in ('RUN_R1.fastq', 'RUN.fastq'):
+        (tmp_path / name).write_bytes(b'x')
+    skip, outputs = _check_for_existing_files(
+        OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False, 'illumina-se')
+    assert skip
+    assert [os.path.basename(p) for p in outputs] == ['RUN_R1.fastq']
+
+
+@pytest.mark.parametrize('fmt,expected', [
+    ('fastq', ['RUN.bam', 'RUN_f1.fastq', 'RUN_r2.fastq']),
+    ('fasta', ['RUN.bam', 'RUN_f1.fasta', 'RUN_r2.fasta']),
+])
+def test_ngdc_conversion_accepts_bare_gz_fastq(tmp_path, monkeypatch, fmt, expected):
+    # NGDC sometimes names FASTQ files with a bare .gz (e.g. CRR467153_f1.gz).
+    import gzip
+    import kingfisher
+    from kingfisher.ngdc import NgdcDownloader
+
+    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
+        paths = []
+        for name in ('RUN_f1.gz', 'RUN_r2.gz'):
+            path = os.path.join(output_directory, name)
+            with gzip.open(path, 'wb') as f:
+                f.write(b'@r\nACGT\n+\nIIII\n')
+            paths.append(path)
+        bam = os.path.join(output_directory, 'RUN.bam')
+        with open(bam, 'wb') as f:
+            f.write(b'bam contents')
+        return paths + [bam]
+
+    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
+    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
+    kingfisher.download_and_extract_one_run(
+        'RUN', download_methods=['ngdc-http'], output_format_possibilities=[fmt],
+        output_directory=str(tmp_path))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == expected
+    assert (tmp_path / 'RUN.bam').read_bytes() == b'bam contents'
+    assert (tmp_path / expected[1]).read_text().startswith(
+        '@r' if fmt == 'fastq' else '>r')
