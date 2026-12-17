@@ -51,7 +51,10 @@ def add_extraction_args(parser):
               'extraction: use prefetch, aws-http, aws-cp, or gcp-cp with get, '
               'or a local .sra file with extract. ENA and NGDC methods, SRA output, '
               'and --stdout are incompatible. Reads omitted from the deposited '
-              'archive cannot be recovered [default: exclude technical reads].'))
+              'archive cannot be recovered. As for other options, existing output '
+              'files are reused based on their names alone, so use --force to replace '
+              'an earlier extraction made without this option [default: exclude '
+              'technical reads].'))
     parser.add_argument(
         '--read-layout', '--read_layout',
         choices=SUPPORTED_READ_LAYOUTS,

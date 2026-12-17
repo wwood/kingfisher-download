@@ -436,3 +436,27 @@ def test_default_layout_still_reuses_single_end_output(tmp_path):
         OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False)
     assert skip
     assert [os.path.basename(p) for p in outputs] == ['RUN.fastq']
+
+
+def test_ngdc_conversion_rejects_duplicate_destinations(tmp_path, monkeypatch):
+    # .fastq.gz and .fq.gz of the same stem both normalise to .fastq.
+    import gzip
+    import kingfisher
+    from kingfisher.ngdc import NgdcDownloader
+
+    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
+        paths = []
+        for name in ('RUN_f1.fastq.gz', 'RUN_f1.fq.gz'):
+            path = os.path.join(output_directory, name)
+            with gzip.open(path, 'wb') as f:
+                f.write(name.encode())
+            paths.append(path)
+        return paths
+
+    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
+    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
+    with pytest.raises(KingfisherException, match='same output filename'):
+        kingfisher.download_and_extract_one_run(
+            'RUN', download_methods=['ngdc-http'], output_format_possibilities=['fastq'],
+            output_directory=str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN_f1.fastq.gz', 'RUN_f1.fq.gz']

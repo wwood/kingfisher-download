@@ -569,6 +569,12 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                 else:
                     raise Exception("Programming error")
                 destinations = [FASTQ_GZ_SUFFIX_RE.sub(out_extension, f) for f in candidate_files]
+                # e.g. CRR1_f1.fastq.gz and CRR1_f1.fq.gz would both become
+                # CRR1_f1.fastq, so the second conversion would replace the first.
+                if len(set(destinations)) != len(destinations):
+                    raise KingfisherException(
+                        "Downloaded files {} would be converted to the same output filename(s); "
+                        "not converting".format(', '.join(candidate_files)))
                 # Existing-output detection does not know every NGDC naming
                 # scheme, so never truncate a destination without --force.
                 existing = [d for d in destinations if os.path.exists(d)]
