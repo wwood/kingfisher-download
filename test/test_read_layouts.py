@@ -210,3 +210,50 @@ def test_partial_larger_flexible_layout_output_rejected(tmp_path, present):
             OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False, '10x-gex')
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
         'RUN_{}.fastq'.format(name) for name in present)
+
+
+def test_force_does_not_overwrite_retained_orphan_file(tmp_path):
+    # A local sample_R1.sra yields sample_R1_1/_2 plus orphan sample_R1.fastq;
+    # with sample name 'sample', the R1 target is the orphan file itself.
+    paths = []
+    for name, content in (('sample_R1_1.fastq', b'mate 1'),
+                          ('sample_R1_2.fastq', b'mate 2'),
+                          ('sample_R1.fastq', b'orphans')):
+        (tmp_path / name).write_bytes(content)
+        paths.append(str(tmp_path / name))
+
+    with pytest.raises(KingfisherException, match='also an output file'):
+        apply_read_layout(paths, 'sample_R1', 'illumina-pe',
+                          sample_name='sample', force=True)
+
+    assert [open(p, 'rb').read() for p in paths] == [b'mate 1', b'mate 2', b'orphans']
+
+
+def test_ena_conversion_ignores_unrelated_numbered_files(tmp_path, monkeypatch):
+    # Streams 3/4 from an earlier technical-read extraction must not be
+    # converted (and deleted) alongside a fresh two-file ENA download.
+    import gzip
+    import kingfisher
+    from kingfisher.ena import EnaDownloader
+
+    record = b'@r\nACGT\n+\nIIII\n'
+    for n in (3, 4):
+        with gzip.open(str(tmp_path / 'RUN_{}.fastq.gz'.format(n)), 'wb') as f:
+            f.write(record)
+
+    def fake_download(self, run_id, num_threads, output_directory, check_md5sums=False):
+        paths = []
+        for n in (1, 2):
+            path = os.path.join(output_directory, 'RUN_{}.fastq.gz'.format(n))
+            with gzip.open(path, 'wb') as f:
+                f.write(record)
+            paths.append(path)
+        return paths
+
+    monkeypatch.setattr(EnaDownloader, 'download_with_curl', fake_download)
+    kingfisher.download_and_extract_one_run(
+        'RUN', download_methods=['ena-ftp'], output_format_possibilities=['fasta'],
+        output_directory=str(tmp_path))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        'RUN_1.fasta', 'RUN_2.fasta', 'RUN_3.fastq.gz', 'RUN_4.fastq.gz']

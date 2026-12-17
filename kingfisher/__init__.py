@@ -527,20 +527,11 @@ def download_and_extract_one_run(run_identifier, **kwargs):
             if 'fastq.gz' in output_format_possibilities:
                 output_files = downloaded_files
             else:
-                # Check for files with standard ENA naming or NGDC naming
-                candidate_files = find_numbered_read_files(
-                    run_identifier, 'fastq.gz', output_location_factory.output_directory)
-                single = output_location_factory.output_stem('{}.fastq.gz'.format(run_identifier))
-                if os.path.exists(single):
-                    candidate_files.append(single)
-                # Also check for NGDC-style naming (CRR######_f1.fastq.gz, CRR######_r2.fastq.gz)
-                for fq in ['x_f1.fastq.gz','x_r2.fastq.gz']:
-                    f = output_location_factory.output_stem(fq.replace('x',run_identifier))
-                    if os.path.exists(f):
-                        candidate_files.append(f)
-                # Fall back to whatever was downloaded if no standard names match
-                if not candidate_files:
-                    candidate_files = [f for f in downloaded_files if os.path.exists(f)]
+                # Convert only the files this download produced, so that
+                # unrelated files already in the output directory (e.g.
+                # technical-read streams from an earlier extraction) are
+                # neither included in the result nor removed.
+                candidate_files = [f for f in downloaded_files if os.path.exists(f)]
                 for f in candidate_files:
                     # Do the least work, currently we have FASTQ.gz
                     try:

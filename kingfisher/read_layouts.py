@@ -233,7 +233,10 @@ def apply_read_layout(output_files, run_identifier, read_layout='sra', read_name
     if len(set(os.path.abspath(target) for target in targets)) != len(targets):
         raise KingfisherException("Read layout produces duplicate output filenames")
 
-    source_paths = set(os.path.abspath(source) for source, _ in mappings)
+    # Every file from this extraction, including retained orphan (RUN.<ext>)
+    # files that are not renamed, must survive a forced overwrite.
+    protected_paths = set(os.path.abspath(path) for path in output_files)
+    protected_paths.update(os.path.abspath(source) for source, _ in mappings)
     collisions = [target for source, target in mappings
                   if os.path.exists(target) and os.path.abspath(target) != os.path.abspath(source)]
     if collisions and not force:
@@ -241,12 +244,14 @@ def apply_read_layout(output_files, run_identifier, read_layout='sra', read_name
             "Cannot apply read layout '{}': target file(s) already exist: {}".format(
                 read_layout, ', '.join(collisions)))
     if collisions and force:
+        # Never remove another output of this extraction. Check every target
+        # before removing any, so a rejected plan leaves all files in place.
         for target in collisions:
-            # Never remove another source in a rename plan.
-            if os.path.abspath(target) in source_paths:
+            if os.path.abspath(target) in protected_paths:
                 raise KingfisherException(
-                    "Cannot safely rename read streams because target '{}' is also a source file".format(
-                        target))
+                    "Cannot safely rename read streams because target '{}' is also "
+                    "an output file of this extraction".format(target))
+        for target in collisions:
             os.remove(target)
 
     renamed = dict(mappings)
