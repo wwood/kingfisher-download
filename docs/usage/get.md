@@ -27,17 +27,18 @@ Download and extract sequence data from SRA or ENA
 
 **-m**, **\--download-methods** {aws-http,prefetch,aws-cp,gcp-cp,ena-ascp,ena-ftp} [{aws-http,prefetch,aws-cp,gcp-cp,ena-ascp,ena-ftp} \...]
 
-  How to download .sra file. If multiple are specified, each is tried
-    in turn until one works [required].
+  Download methods to attempt in order until one succeeds. SRA methods
+    download an archive for extraction; ENA methods download FASTQ files
+    directly [required].
 
-| Method    | Description                                                                                                                                        |
-|:----------|:---------------------------------------------------------------------------------------------------------------------------------------------------|
-| ena-ascp  | Download .fastq.gz files from ENA using Aspera, which can then be further converted. This is the fastest method since no sracat-rs is required. |
-| ena-ftp   | Download .fastq.gz files from ENA using curl, which can then be further converted. This is relatively fast since no sracat-rs is required.      |
-| prefetch  | Download .SRA file using NCBI prefetch from sra-tools, which is then extracted with sracat-rs.                                                  |
-| aws-http  | Download .SRA file from AWS Open Data Program using \`aria2c\` with multiple connection threads, which is then extracted with \`sracat-rs\`.    |
-| aws-cp    | Download .SRA file from AWS using aws s3 cp, which is then extracted with sracat-rs. Does not usually require payment or an AWS account.        |
-| gcp-cp    | Download .SRA file from Google Cloud gsutil, which is then extracted with sracat-rs. Requires payment and a Google Cloud account.               |
+| Method | Description |
+|:---|:---|
+| ena-ascp | Download .fastq.gz files from ENA using Aspera, which can then be further converted. This is the fastest method since no sracat-rs is required. |
+| ena-ftp | Download .fastq.gz files from ENA using curl, which can then be further converted. This is relatively fast since no sracat-rs is required. |
+| prefetch | Download .SRA file using NCBI prefetch from sra-tools, which is then extracted with sracat-rs. |
+| aws-http | Download .SRA file from AWS Open Data Program using \`aria2c\` with multiple connection threads, which is then extracted with \`sracat-rs\`. |
+| aws-cp | Download .SRA file from AWS using aws s3 cp, which is then extracted with sracat-rs. Does not usually require payment or an AWS account. |
+| gcp-cp | Download .SRA file from Google Cloud gsutil, which is then extracted with sracat-rs. Requires payment and a Google Cloud account. |
 
 **\--output-directory** *OUTPUT_DIRECTORY*
 
@@ -58,10 +59,9 @@ Download and extract sequence data from SRA or ENA
 **\--ascp-ssh-key** *ASCP_SSH_KEY*
 
   a path to the openssh key to used for aspera (i.e. the -i flag of
-    ascp) [default: the aspera_bypass_rsa.pem key of a local
-    Aspera SDK installation e.g. one installed with \'ascli conf ascp
-    install\', falling back to the deprecated DSA key bundled with
-    Kingfisher]
+    ascp) [default: the aspera_bypass_rsa.pem key of a local Aspera SDK
+    installation e.g. one installed with \'ascli conf ascp install\',
+    falling back to the deprecated DSA key bundled with Kingfisher]
 
 **\--ascp-args** *ASCP_ARGS*
 
@@ -133,7 +133,7 @@ Download and extract sequence data from SRA or ENA
 **-f**, **\--output-format-possibilities** {sra,fastq,fastq.gz,fasta,fasta.gz} [{sra,fastq,fastq.gz,fasta,fasta.gz} \...]
 
   Allowable output formats. If more than one is specified, downloaded
-    data will processed as little as possible [default: \"fastq
+    data will be processed as little as possible [default: \"fastq
     fastq.gz\"]
 
 **\--force**
@@ -141,25 +141,73 @@ Download and extract sequence data from SRA or ENA
   Re-download / extract files even if they already exist [default: Do
     not].
 
+**\--spot-sorted**
+
+  Extract reads in spot (submission) order using fasterq-dump, rather
+    than the default storage order. Slower, but matches the read order
+    of classic fasterq-dump output [default: storage order].
+
+**\--include-technical**
+
+  Preserve technical reads, including sample indexes and barcodes,
+    using fasterq-dump \--include-technical \--split-files. This
+    requires SRA extraction: use prefetch, aws-http, aws-cp, or gcp-cp
+    with get, or a local .sra file with extract. ENA methods, SRA
+    output, and \--stdout are incompatible. Reads omitted from the
+    deposited archive cannot be recovered. As for other options,
+    existing output files are reused based on their names alone, so use
+    \--force to replace an earlier extraction made without this option
+    [default: exclude technical reads].
+
+**\--read-layout** {sra,10x-atac,10x-atac-bcl,10x-gex,10x-spatial,10x-vdj,illumina-pe,illumina-pe-dual-index,illumina-pe-single-index,illumina-se,illumina-se-dual-index,illumina-se-single-index,parse-wt-dual-index,parse-wt-single-index,custom}
+
+  Assign filenames to extracted streams in SRA read order; this does
+    not infer read roles or alter sequences. The default, sra, retains
+    numbered names. Other layouts require SRA extraction via prefetch,
+    aws-http, aws-cp, or gcp-cp, or a local .sra file; ENA methods, SRA
+    output, and \--stdout are incompatible. Index-containing and
+    flexible 10x layouts also require \--include-technical. The stream
+    count must match the selected layout. See the documentation for
+    stream mappings [default: sra].
+
+**\--read-names** *READ_NAMES*
+
+  Provide one unique name per extracted stream, in SRA read order,
+    when using \--read-layout custom; for example, R1,I1,I2,R2. Use
+    letters, numbers, periods, underscores, or hyphens; begin each name
+    with a letter or number and do not use consecutive periods. Names
+    cannot be purely numeric. These names require SRA extraction and
+    cannot be used with other layouts. Existing custom-layout output is
+    never reused, since the stream order it was written with cannot be
+    verified; remove it or use \--force.
+
+**\--read-name-style** {simple,illumina}
+
+  Choose the filename pattern for a non-default \--read-layout: simple
+    writes \<sample\>\_\<read\>.\<extension\>, while illumina writes
+    \<sample\>\_S1\_\<read\>\_001.\<extension\>. No lane number is added
+    [default: simple].
+
+**\--sample-name** *SAMPLE_NAME*
+
+  Replace the run accession in filenames for a non-default
+    \--read-layout. Use letters, numbers, periods, underscores, or
+    hyphens; begin with a letter or number and do not use consecutive
+    periods. Can only be used when getting a single run [default: run
+    accession].
+
 **\--unsorted**
 
-  Output the sequences in arbitrary order, usually the order that they
-    appear in the .sra file. Even pairs of reads may be in the usual
-    order, but it is possible to tell which pair is which, and which is
-    a forward and which is a reverse read from the name [default: Do
-    not].
-
-Currently requires download from NCBI rather than ENA.
+  Deprecated and has no effect: extraction is now in storage order by
+    default. Use \--spot-sorted to instead order reads by spot.
 
 **\--stdout**
 
-  Output sequences to STDOUT. Currently requires \--unsorted
-    [default: Do not].
+  Output sequences to STDOUT [default: Do not].
 
 **-t**, **\--extraction-threads** *EXTRACTION_THREADS*
 
-  Number of threads to use when extracting .sra files. Ignored when
-    \--unsorted is specified. [default: 8]
+  Number of threads to use when extracting .sra files. [default: 8]
 
 # OTHER GENERAL OPTIONS
 
@@ -185,7 +233,7 @@ Currently requires download from NCBI rather than ENA.
 
 # AUTHOR
 
->     Ben J. Woodcroft, Centre for Microbiome Research, School of Biomedical Sciences, Faculty of Health, Queensland University of Technology <benjwoodcroft near gmail.com>
+> Ben J. Woodcroft, Centre for Microbiome Research, School of Biomedical Sciences, Faculty of Health, Queensland University of Technology <benjwoodcroft near gmail.com>
 
 # EXAMPLES
 

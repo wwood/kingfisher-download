@@ -16,7 +16,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Bio-Informatics",
     "Programming Language :: Python :: 3"
 ]
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
     "extern",
     "requests",
