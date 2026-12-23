@@ -25,6 +25,7 @@
 * Support `.sralite` files in the `prefetch` method by renaming the downloaded `.sralite` file to `.sra`, and clean up any reference sequences prefetch downloads alongside reference-compressed runs
 * The `prefetch` method now uses `--output-directory` rather than the deprecated `-o`/`--output-file` option of sra-tools `prefetch`
 * Find the RSA ssh key (`aspera_bypass_rsa.pem`) that ENA now requires for `ena-ascp` downloads, searching `~/.aspera`, the directories alongside the `ascp` binary, and `ascli`, rather than always using the deprecated bundled DSA key. `ascp` is also now run with an empty stdin, so it fails immediately instead of hanging on a `Password:` prompt when the key is not accepted (fixes [#54](https://github.com/wwood/kingfisher-download/issues/54))
+* When `ascp` is not on the `PATH` and several are installed under `~/.aspera`, prefer one installed alongside the RSA key, since `ascp` from old Aspera Connect installations fails to authenticate to ENA
 * Fixed `annotate -p` silently dropping runs from bioprojects with more than 10,000 runs; results are now fetched in pages (fixes [#47](https://github.com/wwood/kingfisher-download/issues/47))
 * Retry the bioproject `esearch` request to NCBI eutils, which was the one eutils call not going through the shared retry logic, so a transient failure such as an HTTP 429 rate limit aborted `kingfisher annotate -p` outright
 * Log the number of distinct runs found for bioproject queries, since NCBI's SRA record count over-counts them

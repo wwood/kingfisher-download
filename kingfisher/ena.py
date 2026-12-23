@@ -32,15 +32,24 @@ def _aspera_home():
     return os.path.expanduser('~/.aspera')
 
 def _find_ascp_in_aspera():
-    """Search ~/.aspera for an ascp binary."""
+    """Search ~/.aspera for an ascp binary.
+
+    Prefer one installed alongside the RSA bypass key (i.e. the Aspera SDK, as
+    installed by `ascli conf ascp install`), since ascp from old Aspera
+    Connect installations fails to authenticate to ENA.
+    """
     aspera_dir = _aspera_home()
+    candidates = []
     if os.path.isdir(aspera_dir):
         for root, dirs, files in os.walk(aspera_dir):
+            dirs.sort()
             if 'ascp' in files:
                 path = os.path.join(root, 'ascp')
                 if os.access(path, os.X_OK):
-                    return path
-    return None
+                    if ASPERA_BYPASS_RSA_KEY_NAME in files:
+                        return path
+                    candidates.append(path)
+    return candidates[0] if candidates else None
 
 def _resolve_ascp():
     if shutil.which('ascp') is not None:

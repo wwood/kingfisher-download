@@ -51,6 +51,26 @@ class Tests(unittest.TestCase):
                 for ssh_key in kingfisher.ena.AUTOMATIC_SSH_KEY_SPECIFICATIONS:
                     self.assertEqual(key, kingfisher.ena.resolve_ena_ssh_key(ssh_key))
 
+    def test_ascp_alongside_rsa_key_is_preferred(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ascps = []
+            # 'connect' sorts before 'sdk', so would be found first
+            for name in ('connect', 'sdk'):
+                directory = os.path.join(tmp, '.aspera', name)
+                os.makedirs(directory)
+                ascp = os.path.join(directory, 'ascp')
+                with open(ascp, 'w') as f:
+                    f.write('#!/bin/sh\n')
+                os.chmod(ascp, 0o755)
+                ascps.append(ascp)
+            with mock.patch.dict(os.environ, {'HOME': tmp}):
+                self.assertEqual(ascps[0], kingfisher.ena._find_ascp_in_aspera())
+                key = os.path.join(
+                    os.path.dirname(ascps[1]), kingfisher.ena.ASPERA_BYPASS_RSA_KEY_NAME)
+                with open(key, 'w') as f:
+                    f.write('not really a key')
+                self.assertEqual(ascps[1], kingfisher.ena._find_ascp_in_aspera())
+
     def test_falls_back_to_bundled_dsa_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.dict(os.environ, {'HOME': tmp, 'PATH': tmp}):
