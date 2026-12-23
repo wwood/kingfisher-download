@@ -35,7 +35,7 @@ conda activate kingfisher
 kingfisher get -r SRR12118866 -m ena-ftp
 ```
 
-Optionally, to use the `ena-ascp` method, an Aspera connect client is also required. For this, you can run `ascli config ascp install` after installing kingfisher, which will download and install the Aspera connect client for you. Alternatively, you can install the Aspera connect client yourself. Installing through `ascli` is recommended, because it also installs the RSA ssh key (`aspera_bypass_rsa.pem`) that ENA now requires - see [Failed to authenticate with ascp](#failed-to-authenticate-with-ascp).
+Optionally, to use the `ena-ascp` method, an Aspera connect client is also required. For this, you can run `ascli config ascp install` after installing kingfisher, which will download and install the Aspera connect client for you. Alternatively, you can install the Aspera connect client yourself. Installing through `ascli` is recommended, because it also installs the RSA ssh key (`aspera_bypass_rsa.pem`) that ENA now requires - see the "Failed to authenticate with ascp" section below.
 
 ### Installation through DockerHub
 

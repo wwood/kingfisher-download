@@ -52,11 +52,11 @@ if __name__ == "__main__":
     extern.run("pixi run python3 admin/build_docs.py")
 
     print(
-        "Checking for unexpected changes. If this fails it might be because the docs have changed from the previous command here? If so you need to remove the git tag with 'git tag -d v{}'".format(version)
+        "Checking for unexpected changes. The version files, dependency definitions and docs/usage/ are expected to change, since they are regenerated above."
     )
-    extern.run("if git diff --name-only | grep -qv -e 'kingfisher/version.py' -e 'pyproject.toml' -e 'admin/'; then echo 'Unexpected changed files:'; git diff --name-only; exit 1; fi")
+    extern.run("if git diff --name-only | grep -qv -e 'kingfisher/version.py' -e 'pyproject.toml' -e 'admin/' -e 'docs/usage/'; then echo 'Unexpected changed files:'; git diff --name-only; exit 1; fi")
 
-    print("Committing the version file")
+    print("Committing the version and generated files")
     extern.run('git commit -a -m "v{}"'.format(version))
 
     print("Tagging the release as v{}".format(version))
