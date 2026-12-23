@@ -15,7 +15,6 @@ from extern import ExternCalledProcessError
 import bird_tool_utils
 
 from .ena import EnaDownloader
-from .ngdc import NgdcDownloader, fetch_ngdc_metadata
 from .location import Location, NcbiLocationJson
 from .exception import DownloadMethodFailed, KingfisherException
 from .sra_metadata import *
@@ -51,17 +50,6 @@ class OutputLocation:
 
     def output_stem(self, run_identifier):
         return os.path.join(self.output_directory, run_identifier)
-
-
-# Gzipped FASTQ as downloaded from ENA (.fastq.gz) or NGDC (.fastq.gz, .fq.gz,
-# or a bare .gz such as CRR467153_f1.gz).
-FASTQ_GZ_SUFFIX_RE = re.compile(r'(?:\.(?:fastq|fq))?\.gz$')
-# Other formats NGDC may list beside the FASTQ files, which are not FASTQ.
-NON_FASTQ_DOWNLOAD_RE = re.compile(r'\.(?:sra|bam)(?:\.gz)?$')
-
-
-def is_downloaded_fastq_gz(path):
-    return bool(FASTQ_GZ_SUFFIX_RE.search(path)) and not NON_FASTQ_DOWNLOAD_RE.search(path)
 
 
 def find_numbered_read_files(run_identifier, extension, directory='.'):
@@ -117,9 +105,6 @@ def download_and_extract(**kwargs):
             "--sample-name can only be used when downloading a single run, but {} runs "
             "were specified".format(len(set(run_identifiers))))
 
-    if any(r.startswith('CRR') for r in run_identifiers):
-        logging.warning("Support for NGDC/GSA CRR accessions is experimental")
-
     for run in run_identifiers:
         download_and_extract_one_run(run, **kwargs)
 
@@ -153,8 +138,6 @@ def download_and_extract_one_run(run_identifier, **kwargs):
     prefetch_max_size = kwargs.pop('prefetch_max_size',None)
     check_md5sums = kwargs.pop('check_md5sums', False)
     output_directory = kwargs.pop('output_directory', '.')
-    cra_accession = kwargs.pop('cra_accession', None)
-    link_finding_method = kwargs.pop('link_finding_method', 'html')
 
     if len(kwargs) > 0:
         raise Exception("Unexpected arguments detected: %s" % kwargs)
@@ -482,27 +465,6 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                 if result is not False:
                     downloaded_files = _gzip_verified_or_removed(result, method)
 
-            elif method == 'ngdc-ascp':
-                result = NgdcDownloader().download_with_aspera(
-                    run_identifier, output_directory,
-                    ascp_args=ascp_args,
-                    ssh_key=ascp_ssh_key,
-                    known_cra_accession=cra_accession)
-                if result is not False:
-                    gzip_test_files([f for f in result if f.endswith('.gz')])
-                    downloaded_files = result
-
-            elif method == 'ngdc-http':
-                result = NgdcDownloader().download_with_ftp(
-                    run_identifier,
-                    download_threads,
-                    output_directory,
-                    known_cra_accession=cra_accession,
-                    link_finding_method=link_finding_method)
-                if result is not False:
-                    gzip_test_files([f for f in result if f.endswith('.gz')])
-                    downloaded_files = result
-
             else:
                 raise Exception("Unknown method: {}".format(method))
             
@@ -547,22 +509,8 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                 # Convert only the FASTQ files this download produced, so that
                 # unrelated files already in the output directory (e.g.
                 # technical-read streams from an earlier extraction) are
-                # neither included in the result nor removed. Other downloaded
-                # formats (e.g. .bam/.sra from NGDC) are not converted; their
-                # names would not change, so conversion would truncate them.
-                candidate_files = []
-                for f in downloaded_files:
-                    if not os.path.exists(f):
-                        continue
-                    if is_downloaded_fastq_gz(f):
-                        candidate_files.append(f)
-                    else:
-                        logging.warning(
-                            "Not converting downloaded file {} as it is not gzipped FASTQ".format(f))
-                if not candidate_files:
-                    raise KingfisherException(
-                        "No gzipped FASTQ files were downloaded for {}, so cannot convert to {}".format(
-                            run_identifier, ' or '.join(output_format_possibilities)))
+                # neither included in the result nor removed.
+                candidate_files = [f for f in downloaded_files if os.path.exists(f)]
                 # Do the least work, currently we have FASTQ.gz
                 if 'fasta' in output_format_possibilities:
                     out_extension = '.fasta'
@@ -572,15 +520,8 @@ def download_and_extract_one_run(run_identifier, **kwargs):
                     out_extension = '.fastq'
                 else:
                     raise Exception("Programming error")
-                destinations = [FASTQ_GZ_SUFFIX_RE.sub(out_extension, f) for f in candidate_files]
-                # e.g. CRR1_f1.fastq.gz and CRR1_f1.fq.gz would both become
-                # CRR1_f1.fastq, so the second conversion would replace the first.
-                if len(set(destinations)) != len(destinations):
-                    raise KingfisherException(
-                        "Downloaded files {} would be converted to the same output filename(s); "
-                        "not converting".format(', '.join(candidate_files)))
-                # Existing-output detection does not know every NGDC naming
-                # scheme, so never truncate a destination without --force.
+                destinations = [re.sub(r'\.fastq\.gz$', out_extension, f) for f in candidate_files]
+                # Never truncate an existing file without --force.
                 existing = [d for d in destinations if os.path.exists(d)]
                 if existing:
                     if force:
@@ -975,28 +916,11 @@ def annotate(**kwargs):
     if len(kwargs) > 0:
         raise Exception("Unexpected arguments detected: %s" % kwargs)
 
-    # Split accessions into NGDC (CRR) and SRA types
-    ngdc_accessions = [r for r in run_identifiers if r.startswith('CRR')]
-    if ngdc_accessions:
-        logging.warning("Support for NGDC/GSA CRR accessions is experimental")
-    sra_accessions = [r for r in run_identifiers if not r.startswith('CRR')]
-
-    metadata_parts = []
-    if sra_accessions:
-        metadata = SraMetadata().efetch_sra_from_accessions(sra_accessions)
-        if metadata is not None:
-            metadata_parts.append(metadata)
-    if ngdc_accessions:
-        ngdc_metadata = fetch_ngdc_metadata(ngdc_accessions)
-        if ngdc_metadata is not None and len(ngdc_metadata) > 0:
-            metadata_parts.append(ngdc_metadata)
-
-    if not metadata_parts:
+    metadata = SraMetadata().efetch_sra_from_accessions(run_identifiers)
+    if metadata is None or len(metadata) == 0:
         logging.error("No runs to annotate")
         sys.exit(1)
 
-    import pandas as pd
-    metadata = pd.concat(metadata_parts, ignore_index=True)
     _output_formatted_metadata(metadata, output_file, output_format, all_columns)
 
 
@@ -1229,12 +1153,7 @@ def _check_for_existing_files(output_location_factory, run_identifier,
                         "{} appears to be orphan reads left by an extraction with --read-layout, "
                         "beside {}, rather than complete output. Remove them, or use --force to "
                         "overwrite.".format(single, ', '.join(semantic)))
-            legacy = [
-                output_location_factory.output_stem('{}.{}'.format(run_identifier, file_type)),
-                output_location_factory.output_stem('{}_f1.{}'.format(run_identifier, file_type)),
-                output_location_factory.output_stem('{}_r2.{}'.format(run_identifier, file_type)),
-            ]
-            for final_path in numbered + legacy:
+            for final_path in numbered + [single]:
                 if not os.path.exists(final_path):
                     continue
                 relative_path = os.path.relpath(final_path, directory)
@@ -1246,8 +1165,8 @@ def _check_for_existing_files(output_location_factory, run_identifier,
     return skip_download_and_extraction, output_files
 
 def _semantic_siblings(run_identifier, file_type, directory):
-    '''Files named <run>_<name>.<file_type> that are neither numbered streams
-    nor NGDC _f1/_r2 files, i.e. streams renamed by --read-layout.'''
+    '''Files named <run>_<name>.<file_type> that are not numbered streams,
+    i.e. streams renamed by --read-layout.'''
     pattern = re.compile(r'^{}_(.+)\.{}$'.format(
         re.escape(run_identifier), re.escape(file_type)))
     siblings = []
@@ -1255,7 +1174,7 @@ def _semantic_siblings(run_identifier, file_type, directory):
         return siblings
     for filename in sorted(os.listdir(directory)):
         match = pattern.match(filename)
-        if match and not match.group(1).isdigit() and match.group(1) not in ('f1', 'r2'):
+        if match and not match.group(1).isdigit():
             siblings.append(os.path.join(directory, filename))
     return siblings
 

@@ -203,7 +203,7 @@ validated after extraction; mismatches fail before any rename.
 
 Technical-read preservation and non-default read layouts require extraction from
 an SRA archive. For `get`, use only `prefetch`, `aws-http`, `aws-cp`, or `gcp-cp`,
-including every fallback method. ENA and NGDC methods download FASTQ files
+including every fallback method. ENA methods download FASTQ files
 directly and do not guarantee the original SRA stream order or technical reads.
 Kingfisher rejects these combinations before metadata lookup or downloading.
 Alternatively, use `extract` with a local `.sra` file.

@@ -49,7 +49,7 @@ def add_extraction_args(parser):
         help=('Preserve technical reads, including sample indexes and barcodes, using '
               'fasterq-dump --include-technical --split-files. This requires SRA '
               'extraction: use prefetch, aws-http, aws-cp, or gcp-cp with get, '
-              'or a local .sra file with extract. ENA and NGDC methods, SRA output, '
+              'or a local .sra file with extract. ENA methods, SRA output, '
               'and --stdout are incompatible. Reads omitted from the deposited '
               'archive cannot be recovered. As for other options, existing output '
               'files are reused based on their names alone, so use --force to replace '
@@ -62,7 +62,7 @@ def add_extraction_args(parser):
         help=('Assign filenames to extracted streams in SRA read order; this does not '
               'infer read roles or alter sequences. The default, sra, retains numbered '
               'names. Other layouts require SRA extraction via prefetch, aws-http, '
-              'aws-cp, or gcp-cp, or a local .sra file; ENA and NGDC methods, SRA '
+              'aws-cp, or gcp-cp, or a local .sra file; ENA methods, SRA '
               'output, and --stdout are incompatible. Index-containing and flexible '
               '10x layouts also require --include-technical. The stream count must '
               'match the selected layout. See the documentation for stream mappings '
@@ -162,7 +162,7 @@ def main():
     get_parser_common_options.add_argument(
         '-m','--download_methods', '--download-methods',
         nargs='+',
-        help='Download methods to attempt in order until one succeeds. SRA methods download an archive for extraction; ENA and NGDC methods download FASTQ files directly [required].\n\n' +
+        help='Download methods to attempt in order until one succeeds. SRA methods download an archive for extraction; ENA methods download FASTQ files directly [required].\n\n' +
         table_roff([
             ["Method",'Description'],
             ['ena-ascp','Download .fastq.gz files from ENA using Aspera, which can then be further converted. This is the fastest method since no sracat-rs is required.'],
@@ -171,25 +171,11 @@ def main():
             ['aws-http','Download .SRA file from AWS Open Data Program using `aria2c` with multiple connection threads, which is then extracted with `sracat-rs`.'],
             ['aws-cp','Download .SRA file from AWS using aws s3 cp, which is then extracted with sracat-rs. Does not usually require payment or an AWS account.'],
             ['gcp-cp','Download .SRA file from Google Cloud gsutil, which is then extracted with sracat-rs. Requires payment and a Google Cloud account.'],
-            ['ngdc-ascp','[Experimental] Download .fastq.gz files from NGDC/GSA (China) using Aspera. For CRR accessions.'],
-            ['ngdc-http','[Experimental] Download .fastq.gz files from NGDC/GSA (China) using curl/aria2c. For CRR accessions.'],
             ]),
-        choices=['aws-http', 'prefetch', 'aws-cp', 'gcp-cp', 'ena-ascp','ena-ftp','ngdc-ascp','ngdc-http'], required=True)
+        choices=['aws-http', 'prefetch', 'aws-cp', 'gcp-cp', 'ena-ascp','ena-ftp'], required=True)
     get_parser_common_options.add_argument(
         '--output-directory', '--output_directory',
         help=fix('Output directory to write to [default: current working directory]'))
-    get_parser_common_options.add_argument(
-        '--cra-accession', '--cra_accession',
-        help='CRA accession for the run (NGDC/GSA only). If specified, skips the binary search for the CRA accession [default: auto-detect]')
-    get_parser_common_options.add_argument(
-        '--link-finding-method', '--link_finding_method',
-        help=fix('Method for finding download links for ngdc-http. \
-            "binary-search" searches the download server directory listings. \
-            "html" scrapes the NGDC web application for direct download links, \
-            which can find files on gsa3/gsa4 volumes that binary-search may miss \
-            [default: binary-search]'),
-        choices=['binary-search', 'html'],
-        default='html')
 
     get_parser_download_args = get_parser.add_argument_group(title='further download options')
     get_parser_download_args.add_argument(
@@ -207,10 +193,10 @@ def main():
     get_parser_download_args.add_argument(
         '--ascp-ssh-key', '--ascp_ssh_key',
         help=fix('a path to the openssh key to used for aspera (i.e. the \
-            -i flag of ascp) [default: For ENA, the aspera_bypass_rsa.pem key \
+            -i flag of ascp) [default: the aspera_bypass_rsa.pem key \
             of a local Aspera SDK installation e.g. one installed with \
             \'ascli conf ascp install\', falling back to the deprecated DSA key \
-            bundled with Kingfisher. For NGDC, the key bundled with Kingfisher]'))
+            bundled with Kingfisher]'))
     get_parser_download_args.add_argument(
         '--ascp-args', '--ascp_args',
         help=fix('extra arguments to pass to ascp e.g. \'-k 2\' to resume with a \
@@ -383,8 +369,6 @@ def main():
                 prefetch_max_size = args.prefetch_max_size,
                 check_md5sums = args.check_md5sums,
                 output_directory = args.output_directory if args.output_directory is not None else '.',
-                cra_accession = args.cra_accession,
-                link_finding_method = args.link_finding_method,
             )
         elif args.subparser_name == 'extract':
             output_files = kingfisher.extract(

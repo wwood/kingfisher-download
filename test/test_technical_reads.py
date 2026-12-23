@@ -24,7 +24,7 @@ def test_cli_documents_read_extraction_options(command):
     assert '--read-name-style' in help_text
     assert '--sample-name' in help_text
     for detail in ('prefetch', 'aws-http', 'aws-cp', 'gcp-cp',
-                   'ENA and NGDC', 'stream count', 'SRA read order'):
+                   'ENA methods', 'stream count', 'SRA read order'):
         assert detail in help_text
 
 

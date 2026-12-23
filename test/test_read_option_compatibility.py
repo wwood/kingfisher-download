@@ -9,9 +9,9 @@ from kingfisher.read_layouts import SRA_DOWNLOAD_METHODS, validate_read_extracti
 
 
 @pytest.mark.parametrize('methods', [
-    ['ena-ftp'], ['ena-ascp'], ['ngdc-http'], ['ngdc-ascp'],
+    ['ena-ftp'], ['ena-ascp'],
     ['prefetch', 'ena-ftp'], ['ena-ftp', 'prefetch'],
-    ['aws-http', 'ngdc-http', 'prefetch'],
+    ['aws-http', 'ena-ftp', 'prefetch'],
 ])
 @pytest.mark.parametrize('options', [
     {'include_technical': True},
@@ -25,7 +25,6 @@ def test_rejects_direct_fastq_methods_before_any_side_effect(tmp_path, methods, 
             mock.patch('kingfisher.SraMetadata') as metadata, \
             mock.patch('kingfisher.extern.run') as run, \
             mock.patch('kingfisher.EnaDownloader') as ena, \
-            mock.patch('kingfisher.NgdcDownloader') as ngdc, \
             mock.patch('kingfisher.NcbiLocationJson') as ncbi:
         # A BioProject would otherwise trigger metadata lookup before per-run checks.
         with pytest.raises(KingfisherException, match='Incompatible download method'):
@@ -37,7 +36,7 @@ def test_rejects_direct_fastq_methods_before_any_side_effect(tmp_path, methods, 
             kingfisher.download_and_extract_one_run(
                 'SRR10612247', download_methods=methods,
                 output_directory=str(destination), **options)
-        for boundary in (output, metadata, run, ena, ngdc, ncbi):
+        for boundary in (output, metadata, run, ena, ncbi):
             boundary.assert_not_called()
     assert not destination.exists()
 
@@ -75,7 +74,7 @@ def test_invalid_options_fail_before_download_or_extraction(tmp_path, options, m
 
 
 def test_default_options_still_allow_direct_fastq_and_sra_output():
-    validate_read_extraction_options(download_methods=['ena-ftp', 'ngdc-http'])
+    validate_read_extraction_options(download_methods=['ena-ftp', 'ena-ascp'])
     validate_read_extraction_options(download_methods=['prefetch'],
                                      output_format_possibilities=['sra'])
 
