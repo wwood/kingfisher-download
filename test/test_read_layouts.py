@@ -259,39 +259,6 @@ def test_ena_conversion_ignores_unrelated_numbered_files(tmp_path, monkeypatch):
         'RUN_1.fasta', 'RUN_2.fasta', 'RUN_3.fastq.gz', 'RUN_4.fastq.gz']
 
 
-@pytest.mark.parametrize('fmt,expected', [
-    ('fasta', ['RUN.bam', 'RUN_f1.fasta', 'RUN_r2.fasta']),
-    ('fastq', ['RUN.bam', 'RUN_f1.fastq', 'RUN_r2.fastq']),
-])
-def test_ngdc_conversion_leaves_non_fastq_downloads_alone(tmp_path, monkeypatch, fmt, expected):
-    # NGDC listings may include .bam/.sra alongside the FASTQ mates; these
-    # must not go through FASTQ conversion (which would truncate them).
-    import gzip
-    import kingfisher
-    from kingfisher.ngdc import NgdcDownloader
-
-    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
-        paths = []
-        for name in ('RUN_f1.fq.gz', 'RUN_r2.fq.gz'):
-            path = os.path.join(output_directory, name)
-            with gzip.open(path, 'wb') as f:
-                f.write(b'@r\nACGT\n+\nIIII\n')
-            paths.append(path)
-        bam = os.path.join(output_directory, 'RUN.bam')
-        with open(bam, 'wb') as f:
-            f.write(b'bam contents')
-        return paths + [bam]
-
-    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
-    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
-    kingfisher.download_and_extract_one_run(
-        'RUN', download_methods=['ngdc-http'], output_format_possibilities=[fmt],
-        output_directory=str(tmp_path))
-
-    assert sorted(p.name for p in tmp_path.iterdir()) == expected
-    assert (tmp_path / 'RUN.bam').read_bytes() == b'bam contents'
-
-
 def test_existing_single_stream_output_does_not_report_default_extraction(tmp_path):
     # RUN.fastq beside RUN_R1.fastq is a default extraction of the same
     # single-end reads, not an orphan file retained by the layout.
@@ -304,68 +271,34 @@ def test_existing_single_stream_output_does_not_report_default_extraction(tmp_pa
     assert [os.path.basename(p) for p in outputs] == ['RUN_R1.fastq']
 
 
-@pytest.mark.parametrize('fmt,expected', [
-    ('fastq', ['RUN.bam', 'RUN_f1.fastq', 'RUN_r2.fastq']),
-    ('fasta', ['RUN.bam', 'RUN_f1.fasta', 'RUN_r2.fasta']),
-])
-def test_ngdc_conversion_accepts_bare_gz_fastq(tmp_path, monkeypatch, fmt, expected):
-    # NGDC sometimes names FASTQ files with a bare .gz (e.g. CRR467153_f1.gz).
-    import gzip
-    import kingfisher
-    from kingfisher.ngdc import NgdcDownloader
-
-    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
-        paths = []
-        for name in ('RUN_f1.gz', 'RUN_r2.gz'):
-            path = os.path.join(output_directory, name)
-            with gzip.open(path, 'wb') as f:
-                f.write(b'@r\nACGT\n+\nIIII\n')
-            paths.append(path)
-        bam = os.path.join(output_directory, 'RUN.bam')
-        with open(bam, 'wb') as f:
-            f.write(b'bam contents')
-        return paths + [bam]
-
-    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
-    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
-    kingfisher.download_and_extract_one_run(
-        'RUN', download_methods=['ngdc-http'], output_format_possibilities=[fmt],
-        output_directory=str(tmp_path))
-
-    assert sorted(p.name for p in tmp_path.iterdir()) == expected
-    assert (tmp_path / 'RUN.bam').read_bytes() == b'bam contents'
-    assert (tmp_path / expected[1]).read_text().startswith(
-        '@r' if fmt == 'fastq' else '>r')
-
-
 @pytest.mark.parametrize('force', [False, True])
-def test_ngdc_conversion_does_not_truncate_existing_output(tmp_path, monkeypatch, force):
-    # Existing-output detection does not recognise every NGDC name, so the
+def test_ena_conversion_does_not_truncate_existing_output(tmp_path, monkeypatch, force):
+    # Existing-output detection does not recognise every possible name, so the
     # conversion itself must not overwrite an earlier result without --force.
     import gzip
     import kingfisher
-    from kingfisher.ngdc import NgdcDownloader
+    from kingfisher.ena import EnaDownloader
 
     (tmp_path / 'RUN_r1.fastq').write_bytes(b'previous result')
 
     def fake_download(self, run_id, num_threads, output_directory, **kwargs):
-        path = os.path.join(output_directory, 'RUN_r1.fq.gz')
+        path = os.path.join(output_directory, 'RUN_r1.fastq.gz')
         with gzip.open(path, 'wb') as f:
             f.write(b'@r\nACGT\n+\nIIII\n')
         return [path]
 
-    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
+    monkeypatch.setattr(EnaDownloader, 'download_with_curl', fake_download)
     monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
 
     def run():
         kingfisher.download_and_extract_one_run(
-            'RUN', download_methods=['ngdc-http'], output_format_possibilities=['fastq'],
+            'RUN', download_methods=['ena-ftp'], output_format_possibilities=['fastq'],
             output_directory=str(tmp_path), force=force)
 
     if force:
         run()
         assert (tmp_path / 'RUN_r1.fastq').read_bytes() == b'@r\nACGT\n+\nIIII\n'
-        assert not (tmp_path / 'RUN_r1.fq.gz').exists()
+        assert not (tmp_path / 'RUN_r1.fastq.gz').exists()
     else:
         with pytest.raises(KingfisherException, match='already exist'):
             run()
@@ -431,35 +364,11 @@ def test_default_layout_does_not_reuse_retained_orphan_file(tmp_path, style_name
 def test_default_layout_still_reuses_single_end_output(tmp_path):
     from kingfisher import OutputLocation, _check_for_existing_files
     (tmp_path / 'RUN.fastq').write_bytes(b'x')
-    (tmp_path / 'RUN_f1.fastq.gz').write_bytes(b'x')  # other format, ignored
+    (tmp_path / 'RUN_1.fastq.gz').write_bytes(b'x')  # other format, ignored
     skip, outputs = _check_for_existing_files(
         OutputLocation(str(tmp_path)), 'RUN', ['fastq'], False)
     assert skip
     assert [os.path.basename(p) for p in outputs] == ['RUN.fastq']
-
-
-def test_ngdc_conversion_rejects_duplicate_destinations(tmp_path, monkeypatch):
-    # .fastq.gz and .fq.gz of the same stem both normalise to .fastq.
-    import gzip
-    import kingfisher
-    from kingfisher.ngdc import NgdcDownloader
-
-    def fake_download(self, run_id, num_threads, output_directory, **kwargs):
-        paths = []
-        for name in ('RUN_f1.fastq.gz', 'RUN_f1.fq.gz'):
-            path = os.path.join(output_directory, name)
-            with gzip.open(path, 'wb') as f:
-                f.write(name.encode())
-            paths.append(path)
-        return paths
-
-    monkeypatch.setattr(NgdcDownloader, 'download_with_ftp', fake_download)
-    monkeypatch.setattr(kingfisher, 'gzip_test_files', lambda files: None)
-    with pytest.raises(KingfisherException, match='same output filename'):
-        kingfisher.download_and_extract_one_run(
-            'RUN', download_methods=['ngdc-http'], output_format_possibilities=['fastq'],
-            output_directory=str(tmp_path))
-    assert sorted(p.name for p in tmp_path.iterdir()) == ['RUN_f1.fastq.gz', 'RUN_f1.fq.gz']
 
 
 @pytest.mark.parametrize('fmt,out_name,first_line', [

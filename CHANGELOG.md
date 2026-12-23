@@ -2,6 +2,10 @@
 
 ## v0.6.0
 
+### Removed
+
+* Removed the experimental NGDC/GSA (CRR/CRA accession) support added in v0.5.0, as it no longer works: the `ngdc-ascp` and `ngdc-http` download methods, the `--cra-accession` option, and CRR accessions in `annotate`
+
 ### New features
 
 * Replaced fasterq-dump with [sracat-rs](https://github.com/wwood/sracat-rs) for extracting `.sra` files, which is faster. Reads are now output in storage order by default
@@ -11,7 +15,6 @@
   * `--read-layout` names extracted streams for common Illumina and 10x layouts, or `custom` with `--read-names`
   * `--read-name-style` (`simple` or `illumina`) and `--sample-name` control the output filenames
   * These options need SRA extraction (`prefetch`, `aws-http`, `aws-cp` or `gcp-cp`, or a local `.sra` file) and are rejected up front when used with incompatible options
-* Added `--link-finding-method` for `ngdc-http`. The new default, `html`, finds download links through the NGDC web application, which covers files on all gsa volumes. `binary-search` now also checks gsa3 to gsa6
 
 ### Bug fixes and improvements
 
@@ -22,14 +25,13 @@
 * Support `.sralite` files in the `prefetch` method by renaming the downloaded `.sralite` file to `.sra`, and clean up any reference sequences prefetch downloads alongside reference-compressed runs
 * The `prefetch` method now uses `--output-directory` rather than the deprecated `-o`/`--output-file` option of sra-tools `prefetch`
 * Find the RSA ssh key (`aspera_bypass_rsa.pem`) that ENA now requires for `ena-ascp` downloads, searching `~/.aspera`, the directories alongside the `ascp` binary, and `ascli`, rather than always using the deprecated bundled DSA key. `ascp` is also now run with an empty stdin, so it fails immediately instead of hanging on a `Password:` prompt when the key is not accepted (fixes [#54](https://github.com/wwood/kingfisher-download/issues/54))
-* `ngdc-ascp` now uses the NGDC Aspera SSH key bundled with Kingfisher, and `ascp` no longer hangs waiting on stdin
 * Fixed `annotate -p` silently dropping runs from bioprojects with more than 10,000 runs; results are now fetched in pages (fixes [#47](https://github.com/wwood/kingfisher-download/issues/47))
 * Retry the bioproject `esearch` request to NCBI eutils, which was the one eutils call not going through the shared retry logic, so a transient failure such as an HTTP 429 rate limit aborted `kingfisher annotate -p` outright
 * Log the number of distinct runs found for bioproject queries, since NCBI's SRA record count over-counts them
 * Fixed `--check-md5sums` never detecting corrupt files: the MD5 check returned the file's digest before comparing it, so every file passed and "MD5sum OK" was always logged. It now returns true only when the digest matches the expected MD5 (present in v0.5.0, introduced in c7d0cf15)
 * With `--check-md5sums`, the `aws-http` method now logs an error, deletes the file and fails (so the next method is tried, or kingfisher exits non-zero) when a download does not match its expected MD5, instead of only logging a warning and keeping the corrupt file. It also stops at the first location that downloads and verifies correctly, rather than re-downloading from the remaining locations
 * A failed `pigz -t` check on an `ena-ascp` or `ena-ftp` download now deletes the files and fails the method (so the next method is tried, or kingfisher exits non-zero), instead of raising and leaving the corrupt file behind for the next run to skip as already downloaded. This applies with or without `--check-md5sums`
-* Downloaded ENA and NGDC FASTQ files are converted via a temporary file that is renamed into place only on success, so a failed conversion (e.g. disk full) no longer leaves a truncated file that a later run reuses as complete output. Existing converted output is no longer silently overwritten; it is an error unless `--force` is given
+* Downloaded ENA FASTQ files are converted via a temporary file that is renamed into place only on success, so a failed conversion (e.g. disk full) no longer leaves a truncated file that a later run reuses as complete output. Existing converted output is no longer silently overwritten; it is an error unless `--force` is given
 
 ### Internal / packaging
 

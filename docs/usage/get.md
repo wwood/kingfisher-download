@@ -25,7 +25,7 @@ Download and extract sequence data from SRA or ENA
   BioProject IDs number(s) to download/extract from e.g. PRJNA621514
     or SRP260223
 
-**-m**, **\--download-methods** {aws-http,prefetch,aws-cp,gcp-cp,ena-ascp,ena-ftp,ngdc-ascp,ngdc-http} [{aws-http,prefetch,aws-cp,gcp-cp,ena-ascp,ena-ftp,ngdc-ascp,ngdc-http} \...]
+**-m**, **\--download-methods** {aws-http,prefetch,aws-cp,gcp-cp,ena-ascp,ena-ftp} [{aws-http,prefetch,aws-cp,gcp-cp,ena-ascp,ena-ftp} \...]
 
   How to download .sra file. If multiple are specified, each is tried
     in turn until one works [required].
@@ -38,17 +38,10 @@ Download and extract sequence data from SRA or ENA
 | aws-http  | Download .SRA file from AWS Open Data Program using \`aria2c\` with multiple connection threads, which is then extracted with \`sracat-rs\`.    |
 | aws-cp    | Download .SRA file from AWS using aws s3 cp, which is then extracted with sracat-rs. Does not usually require payment or an AWS account.        |
 | gcp-cp    | Download .SRA file from Google Cloud gsutil, which is then extracted with sracat-rs. Requires payment and a Google Cloud account.               |
-| ngdc-ascp | [Experimental] Download .fastq.gz files from NGDC/GSA (China) using Aspera. For CRR accessions.                                                  |
-| ngdc-http | [Experimental] Download .fastq.gz files from NGDC/GSA (China) using curl/aria2c. For CRR accessions.                                             |
 
 **\--output-directory** *OUTPUT_DIRECTORY*
 
   Output directory to write to [default: current working directory]
-
-**\--cra-accession** *CRA_ACCESSION*
-
-  CRA accession for the run (NGDC/GSA only). If specified, skips the
-    binary search for the CRA accession [default: auto-detect]
 
 # FURTHER DOWNLOAD OPTIONS
 
@@ -65,10 +58,10 @@ Download and extract sequence data from SRA or ENA
 **\--ascp-ssh-key** *ASCP_SSH_KEY*
 
   a path to the openssh key to used for aspera (i.e. the -i flag of
-    ascp) [default: For ENA, the aspera_bypass_rsa.pem key of a local
+    ascp) [default: the aspera_bypass_rsa.pem key of a local
     Aspera SDK installation e.g. one installed with \'ascli conf ascp
     install\', falling back to the deprecated DSA key bundled with
-    Kingfisher. For NGDC, the key bundled with Kingfisher]
+    Kingfisher]
 
 **\--ascp-args** *ASCP_ARGS*
 
